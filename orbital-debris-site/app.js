@@ -1,43 +1,79 @@
 import * as THREE from 'three';
 
 const $ = (id) => document.getElementById(id);
-const frameCount = 64;
+const sourceFrameStart = 14;
+const frameCount = 101;
+const initialFrameIndex = 0;
 const frames = [];
 let loaded = 0;
 const sequenceCanvas = $('sequence');
 const sequenceCtx = sequenceCanvas.getContext('2d');
-let currentFrame = 0;
+let currentFrame = initialFrameIndex;
 const captions = [
-  [0,'01 / A DELICATE BALANCE'],[12,'02 / THE ORBITAL NETWORK'],[25,'03 / A CROWDED FRONTIER'],[39,'04 / COMPLEXITY INCREASES'],[52,'05 / A SHARED ENVIRONMENT'],[63,'06 / THE VIEW FROM ABOVE']
+  [0,'01 / A DELICATE BALANCE'],[14,'02 / THE ORBITAL NETWORK'],[30,'03 / A CROWDED FRONTIER'],[46,'04 / COMPLEXITY INCREASES'],[63,'05 / A SHARED ENVIRONMENT'],[82,'06 / THE VIEW FROM ABOVE'],[100,'07 / ORBITAL, OPEN']
 ];
 function fitSequence(){
-  const dpr=Math.min(devicePixelRatio||1,2), w=innerWidth,h=innerHeight;
+  const dpr=Math.min(devicePixelRatio||1,2), w=sequenceCanvas.parentElement.clientWidth,h=sequenceCanvas.parentElement.clientHeight;
   sequenceCanvas.width=Math.round(w*dpr);sequenceCanvas.height=Math.round(h*dpr);
-  sequenceCanvas.style.width=w+'px';sequenceCanvas.style.height=h+'px';drawFrame(currentFrame);
+  drawFrame(currentFrame);
 }
 function drawFrame(index){
   currentFrame=Math.max(0,Math.min(frameCount-1,index));
   const img=frames[currentFrame];if(!img||!img.complete||!img.naturalWidth)return;
-  const cw=sequenceCanvas.width,ch=sequenceCanvas.height,scale=Math.max(cw/img.width,ch/img.height),w=img.width*scale,h=img.height*scale;
-  sequenceCtx.clearRect(0,0,cw,ch);sequenceCtx.drawImage(img,(cw-w)/2,(ch-h)/2,w,h);
+  const cw=sequenceCanvas.width,ch=sequenceCanvas.height,cropTop=Math.round(img.height*.1),cropHeight=img.height-cropTop*2,scale=Math.max(cw/img.width,ch/cropHeight),w=img.width*scale,h=cropHeight*scale;
+  sequenceCtx.clearRect(0,0,cw,ch);sequenceCtx.drawImage(img,0,cropTop,img.width,cropHeight,(cw-w)/2,(ch-h)/2,w,h);
   $('frameNo').textContent=String(currentFrame+1).padStart(2,'0');
   $('storyCaption').textContent=[...captions].reverse().find(x=>currentFrame>=x[0])?.[1]||captions[0][1];
 }
-for(let i=1;i<=frameCount;i++){
-  const im=new Image();im.src=`assets/frames/ezgif-frame-${String(i).padStart(3,'0')}.webp`;
-  im.onload=()=>{loaded++;$('loadbar').style.width=(loaded/frameCount*100)+'%';if(loaded===frameCount){drawFrame(0);setTimeout(()=>$('loading').classList.add('done'),350)}};
-  im.onerror=()=>{loaded++;if(loaded===frameCount)$('loading').classList.add('done')};frames.push(im);
+const storyBeats=[...document.querySelectorAll('.story-beat')];
+const journeyLinks=[...document.querySelectorAll('.journey-link')];
+function updateJourney(progress){
+  let activeBeat=0;
+  storyBeats.forEach((beat,index)=>{if(progress>=Number(beat.dataset.beat))activeBeat=index});
+  storyBeats.forEach((beat,index)=>{const active=index===activeBeat;beat.classList.toggle('is-active',active);beat.setAttribute('aria-hidden',String(!active));beat.inert=!active});
+  journeyLinks.forEach((link,index)=>{const visible=progress>=Number(link.dataset.reveal);const active=index===activeBeat;link.classList.toggle('is-visible',visible);link.classList.toggle('is-active',active);link.setAttribute('aria-hidden',String(!visible));link.tabIndex=visible?0:-1;link.inert=!visible;if(active)link.setAttribute('aria-current','step');else link.removeAttribute('aria-current')});
+  const showScrollCue=progress<.005;
+  const scrollCue=$('scrollCue');
+  scrollCue.classList.toggle('is-hidden',!showScrollCue);scrollCue.setAttribute('aria-hidden',String(!showScrollCue));scrollCue.tabIndex=showScrollCue?0:-1;scrollCue.inert=!showScrollCue;
+  $('scrollProgress').style.width=(progress*100)+'%';
 }
-fitSequence();addEventListener('resize',fitSequence);
-if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:0},{frame:63,ease:'none',onUpdate:function(){drawFrame(Math.round(this.targets()[0].frame));$('scrollProgress').style.width=(this.targets()[0].frame/63*100)+'%'},scrollTrigger:{trigger:'.story',start:'top top',end:'+=240%',pin:true,scrub:0.6,anticipatePin:1}})}else{addEventListener('scroll',()=>{const r=$('.story').getBoundingClientRect();const p=Math.min(1,Math.max(0,-r.top/(r.height*2.4)));drawFrame(Math.round(p*63));$('scrollProgress').style.width=(p*100)+'%'})}
-$('menuBtn').addEventListener('click',()=>$('main').querySelector('nav').classList.toggle('open'));
+const failedFrames=[];
+const frameLoads=[];
+for(let i=0;i<frameCount;i++){
+  const sourceFrame=sourceFrameStart+i;
+  const im=new Image();
+  frames[i]=im;
+  frameLoads.push(new Promise(resolve=>{
+    const updateProgress=()=>{$('loadbar').style.width=(loaded/frameCount*100)+'%'};
+    im.onload=()=>{loaded++;updateProgress();resolve()};
+    im.onerror=()=>{loaded++;failedFrames.push(sourceFrame);updateProgress();resolve()};
+  }));
+  im.src=`assets/frames/scroll-frame-${String(i+1).padStart(3,'0')}.jpg`;
+}
+await Promise.all(frameLoads);
+if(failedFrames.length){
+  const failedList=failedFrames.map(frame=>String(frame).padStart(3,'0')).join(', ');
+  $('loadingMessage').textContent=`ANIMATION FAILED TO LOAD FRAME ${String(failedFrames[0]).padStart(3,'0')}`;
+  throw new Error(`Unable to load homepage animation frames: ${failedList}`);
+}
+fitSequence();addEventListener('resize',fitSequence);new ResizeObserver(fitSequence).observe(sequenceCanvas.parentElement);
+window.scrollTo(0,0);drawFrame(initialFrameIndex);updateJourney(0);
+if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(Math.round(frame));updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-$('.story').offsetTop)/(innerHeight*3)));drawFrame(Math.round(initialFrameIndex+p*(frameCount-1-initialFrameIndex)));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
+document.querySelectorAll('[data-chapter-target]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const dialog=$(link.dataset.chapterTarget);if(!dialog)return;const openDialog=link.closest('dialog');if(openDialog)openDialog.close();dialog.showModal();document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');requestAnimationFrame(resizeSim)}));
+document.querySelectorAll('.dialog-close').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
+document.querySelectorAll('.chapter-dialog').forEach(dialog=>dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()}));
+document.querySelectorAll('a[href="#home"]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const openDialog=link.closest('dialog');if(openDialog)openDialog.close();history.replaceState(null,'','#home');requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'smooth'}))}));
+$('menuBtn').addEventListener('click',()=>{const nav=document.querySelector('.topbar nav');const open=nav.classList.toggle('open');$('menuBtn').setAttribute('aria-expanded',String(open))});
 document.querySelectorAll('.topbar nav a').forEach(a=>a.addEventListener('click',()=>document.querySelector('.topbar nav').classList.remove('open')));
+document.querySelector('[data-scroll-start]').addEventListener('click',event=>{event.preventDefault();window.scrollBy({top:innerHeight*.18,behavior:'smooth'})});
 
 // Interactive illustrative 3D orbital environment
 const canvas=$('simCanvas');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(canvas.parentElement.clientWidth,canvas.parentElement.clientHeight,false);renderer.outputColorSpace=THREE.SRGBColorSpace;
+const simWrap=canvas.parentElement;
+const initialWidth=simWrap.clientWidth||1,initialHeight=simWrap.clientHeight||1;
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(initialWidth,initialHeight,false);renderer.outputColorSpace=THREE.SRGBColorSpace;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x030811);
-const camera=new THREE.PerspectiveCamera(43,canvas.parentElement.clientWidth/canvas.parentElement.clientHeight,.1,100);camera.position.set(0,2.2,8.5);
+const camera=new THREE.PerspectiveCamera(43,initialWidth/initialHeight,.1,100);camera.position.set(0,2.2,8.5);
 scene.add(new THREE.AmbientLight(0x8ca9c8,1.1));const sun=new THREE.DirectionalLight(0xffffff,2.7);sun.position.set(-4,3,5);scene.add(sun);
 const root=new THREE.Group();scene.add(root);
 const earthGeo=new THREE.SphereGeometry(1.72,72,72);
@@ -71,9 +107,13 @@ function resetScene(){density=55;$('density').value=55;$('densityValue').textCon
 $('pauseBtn').addEventListener('click',()=>{paused=!paused;$('pauseBtn').innerHTML=paused?'▶ &nbsp; RESUME':'Ⅱ &nbsp; PAUSE';$('simStatus').textContent=paused?'Ⅱ SIMULATION PAUSED':'● SIMULATION RUNNING'});$('resetBtn').addEventListener('click',resetScene);
 $('collisionBtn').addEventListener('click',()=>{collisionActive=true;collisionTimer=0;$('simStatus').textContent='● HYPOTHETICAL COLLISION';density=Math.min(100,density+22);$('density').value=density;$('densityValue').textContent=density+'%';updateDebris();debris.forEach((m,i)=>{if(i<70){m.userData.extra=true;m.userData.a=Math.random()*Math.PI*2;m.userData.r=2.2+Math.random()*1.45}})});
 $('closeCard').addEventListener('click',()=>$('objectCard').classList.remove('show'));
-const simWrap=canvas.parentElement;function resizeSim(){const w=simWrap.clientWidth,h=simWrap.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}new ResizeObserver(resizeSim).observe(simWrap);resizeSim();
+function resizeSim(){const w=simWrap.clientWidth,h=simWrap.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}new ResizeObserver(resizeSim).observe(simWrap);resizeSim();
 canvas.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(drag){rotY+=(e.clientX-lastX)*.006;rotX+=(e.clientY-lastY)*.004;lastX=e.clientX;lastY=e.clientY}});canvas.addEventListener('pointerup',()=>drag=false);canvas.addEventListener('pointercancel',()=>drag=false);canvas.addEventListener('wheel',e=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.004,5,13)},{passive:true});
 canvas.addEventListener('click',e=>{const rect=canvas.getBoundingClientRect();pointer.x=((e.clientX-rect.left)/rect.width)*2-1;pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObjects([...activeGroup.children,...deadGroup.children],true);if(hits.length){let obj=hits[0].object;while(obj.parent&&obj.parent!==activeGroup&&obj.parent!==deadGroup)obj=obj.parent;const d=obj.userData;if(d.type){$('objectName').textContent=(d.type==='active'?'ACTIVE-SAT-':'INACTIVE-')+String(d.index+1).padStart(2,'0');$('objectDesc').textContent=d.type==='active'?'Illustrative operational satellite following a modelled orbital path.':'Illustrative defunct spacecraft represented in the orbital environment.';$('objectCard').classList.add('show')}}});
 const clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);if(!paused){earth.rotation.y+=dt*.035;activeGroup.children.forEach(g=>moveOrbiter(g,dt));deadGroup.children.forEach(g=>moveOrbiter(g,dt));debris.forEach(m=>{m.userData.a+=dt*(m.userData.speed+(m.userData.extra?.5:0));const d=m.userData,r=d.r;m.position.set(Math.cos(d.a)*r,Math.sin(d.a*1.7)*d.y,Math.sin(d.a)*r);m.rotation.x+=dt*.4;m.rotation.y+=dt*.3});if(collisionActive){collisionTimer+=dt;if(collisionTimer>8){collisionActive=false;$('simStatus').textContent='● SIMULATION RUNNING'}}}root.rotation.y=rotY;root.rotation.x=rotX;renderer.render(scene,camera)}
 function moveOrbiter(g,dt){const d=g.userData;d.phase+=dt*d.speed;g.position.set(Math.cos(d.phase)*d.radius,Math.sin(d.phase*1.8)*d.tilt,Math.sin(d.phase)*d.radius);g.rotation.y=d.phase+1}
 updateDebris();setVisible();animate();
+window.scrollTo(0,0);
+if(window.ScrollTrigger)ScrollTrigger.refresh();
+document.documentElement.style.scrollBehavior='';
+setTimeout(()=>$('loading').classList.add('done'),350);

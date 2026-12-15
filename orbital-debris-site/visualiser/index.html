@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050a12">
+  <meta name="description" content="Explore current CelesTrak satellite elements and a clearly labelled illustrative orbital environment.">
+  <title>Orbital Visualiser — ORBITAL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/modules.css">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","satellite.js":"https://cdn.jsdelivr.net/npm/satellite.js@6.0.1/+esm"}}</script>
+</head>
+<body class="module-page">
+  <header class="topbar module-topbar">
+    <a class="brand" href="/"><span class="brand-symbol">◉</span><span>ORBITAL<span class="brand-sub">SPACE TRAFFIC / RESEARCH</span></span></a>
+    <nav aria-label="Platform navigation"><a href="/" class="module-home">HOME</a><a href="/visualiser" class="active">VISUALISER</a><a href="/traffic-analysis">TRAFFIC ANALYSIS</a><a href="/trajectory-lab">TRAJECTORY LAB</a></nav>
+    <a class="top-cta" href="/traffic-analysis">ANALYSE TRAFFIC <span>↗</span></a>
+    <button class="menu-btn" id="menuBtn" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+  </header>
+  <main class="module-main">
+    <section class="module-hero">
+      <div><p class="eyebrow"><span class="live-dot"></span> ORBITAL ENVIRONMENT / 01</p><h1>Orbital<br><em>visualiser.</em></h1><p class="module-lede">Explore propagated satellite positions, orbital layers and clearly labelled demonstration objects in an Earth-centred inertial view.</p></div>
+      <div class="data-badge" id="dataBadge" role="status"><span class="status-pulse"></span><span id="dataStatus">CONNECTING TO CELESTRAK…</span></div>
+    </section>
+    <section class="module-layout visualiser-layout">
+      <div class="scene-panel">
+        <canvas id="visualiserCanvas" aria-label="Interactive Earth-centred orbital visualisation"></canvas>
+        <div class="scene-hud hud-top"><span>EARTH-CENTRED INERTIAL</span><span id="sceneClock">—</span></div>
+        <div class="scene-hud hud-bottom"><span>DRAG TO ROTATE · SCROLL TO ZOOM</span><span>POSITIONS: SGP4 / TWO-BODY</span></div>
+        <div class="scene-legend"><span><i class="legend-dot live-dot-color"></i> CelesTrak TLE</span><span><i class="legend-dot inactive-dot-color"></i> Demonstration object</span><span><i class="legend-dot debris-dot-color"></i> Synthetic fragment</span></div>
+      </div>
+      <aside class="module-sidebar">
+        <section class="control-card">
+          <div class="card-heading"><h2>Simulation clock</h2><span class="small-status">PROPAGATED</span></div>
+          <output id="timeReadout" class="time-readout">—</output>
+          <div class="time-controls"><button id="timePlay" type="button" class="control-button">Ⅱ PAUSE</button><label class="sr-only" for="timeRate">Simulation rate</label><select id="timeRate" class="select-control"><option value="1">60×</option><option value="5">300×</option><option value="30">1800×</option></select></div>
+          <label class="field-label" for="timeOffset">OFFSET FROM NOW <output id="timeOffsetValue">0 min</output></label>
+          <input id="timeOffset" class="range-control" type="range" min="-180" max="180" step="1" value="0">
+          <p class="field-note">Time controls advance the propagated model clock; they do not represent a forecast of future maneuvers.</p>
+        </section>
+        <section class="control-card">
+          <div class="card-heading"><h2>Orbital layers</h2><span class="small-status">ALTITUDE BANDS</span></div>
+          <label class="check-row"><span>LEO · 200–2,000 km</span><input type="checkbox" data-layer="LEO" checked><i></i></label>
+          <label class="check-row"><span>MEO · 2,000–35,786 km</span><input type="checkbox" data-layer="MEO" checked><i></i></label>
+          <label class="check-row"><span>GEO · 35,786 km</span><input type="checkbox" data-layer="GEO" checked><i></i></label>
+          <label class="check-row"><span>Synthetic debris field</span><input id="showDebris" type="checkbox" checked><i></i></label>
+        </section>
+        <section class="control-card object-card-panel">
+          <div class="card-heading"><h2>Objects</h2><span id="objectCount" class="small-status">LOADING</span></div>
+          <div id="objectList" class="object-list" aria-label="Select an orbital object"></div>
+          <div class="selected-object"><span class="eyebrow">SELECTED OBJECT</span><h3 id="selectedName">Loading ephemerides…</h3><dl><div><dt>CLASS</dt><dd id="selectedClass">—</dd></div><div><dt>ALTITUDE</dt><dd id="selectedAltitude">—</dd></div><div><dt>SPEED</dt><dd id="selectedSpeed">—</dd></div><div><dt>ECI POSITION</dt><dd id="selectedPosition">—</dd></div></dl><p id="selectedSource" class="field-note">—</p></div>
+        </section>
+      </aside>
+    </section>
+    <p class="scientific-note"><strong>DATA NOTE</strong> CelesTrak station elements are fetched live when available and propagated with SGP4. The extra inactive objects and debris are synthetic demonstrations, not tracked objects or live catalogue data. Orbital layers are illustrative altitude references and are not to scale.</p>
+  </main>
+  <script type="module" src="/assets/js/visualiser.js"></script>
+</body>
+</html>

@@ -1,24 +1,29 @@
 # ORBITAL — Orbital Debris Experience
 
-A responsive single-page website with a scroll-scrubbed 64-frame cinematic sequence and an interactive Three.js orbital environment.
+A responsive cinematic orbital story with three interactive tools: an orbital visualiser, traffic analysis, and a trajectory and collision lab.
 
 ## Run locally
 
-Because the project uses JavaScript modules, run it through a local web server rather than opening `index.html` directly.
+The static pages can be served by any local web server. To also run the CelesTrak feed endpoint, use the Vercel CLI from this directory:
 
-- Python: `python -m http.server 8000`
-- Then open `http://localhost:8000`
+```powershell
+npx vercel dev
+```
 
-The Three.js and GSAP libraries and Google Fonts are loaded from CDNs, so an internet connection is required for the 3D scene and typography. The 64 optimised WebP sequence frames are included locally.
+Then open the local URL printed by Vercel. When served without the `/api/tle` function, the tools clearly switch to synthetic demonstration data.
 
-## Included
+Three.js, satellite.js, GSAP, and Google Fonts load from CDNs, so an internet connection is required for those libraries and fonts. The homepage sequence uses 101 optimized JPEG frames from source frames 14–114, ending on the final supplied frame.
 
-- 64 original sequence frames converted from PNG to high-quality WebP.
-- Scroll-controlled cinematic sequence using GSAP ScrollTrigger.
-- Responsive story sections and navigation.
-- Interactive Three.js Earth/orbit scene with selectable satellites.
-- Visibility toggles, debris density slider, pause/resume, reset and hypothetical collision scenario.
+## Features
 
-## Scientific note
+- Scroll-scrubbed cinematic sequence using the supplied video frames, with progressive links to each feature.
+- Interactive 3D orbital visualiser with selectable objects, altitude layers, and simulation-time controls.
+- Orbital traffic analysis with propagated positions, relative velocity, separation, and closest-approach visualization.
+- Trajectory lab with adjustable two-body orbital elements and a clearly hypothetical fragmentation experiment.
+- Responsive layouts and navigation for desktop and mobile.
 
-The 3D scene uses illustrative objects and modelled trajectories. It is not connected to live tracking data and does not calculate real collision probabilities. The procedural globe is a visual representation, not a geographic or orbital data product.
+## Data and scientific assumptions
+
+The visualiser and traffic analysis request the public CelesTrak station TLE feed through the same-origin `/api/tle` endpoint to avoid browser CORS restrictions. The Vercel function caches successful responses for 15 minutes; the UI shows the source and feed timestamp. If the feed or endpoint is unavailable, the pages use explicitly labelled synthetic demonstration objects instead.
+
+TLE objects are propagated with SGP4 via satellite.js. Experimental orbits use simplified Newtonian two-body propagation. The displayed altitude bands and debris are illustrative; synthetic objects are not tracked objects. The tools do not calculate collision probability, and intersecting orbit paths alone do not imply a collision. The fragmentation experiment is hypothetical and does not model impact physics.
