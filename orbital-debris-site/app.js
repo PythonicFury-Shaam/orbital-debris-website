@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 const $ = (id) => document.getElementById(id);
-const sourceFrameStart = 14;
-const frameCount = 101;
+const sourceFrameStart = 22;
+const frameCount = 172;
 const initialFrameIndex = 0;
 const frames = [];
 let loaded = 0;
@@ -10,7 +10,7 @@ const sequenceCanvas = $('sequence');
 const sequenceCtx = sequenceCanvas.getContext('2d');
 let currentFrame = initialFrameIndex;
 const captions = [
-  [0,'01 / A DELICATE BALANCE'],[14,'02 / THE ORBITAL NETWORK'],[30,'03 / A CROWDED FRONTIER'],[46,'04 / COMPLEXITY INCREASES'],[63,'05 / A SHARED ENVIRONMENT'],[82,'06 / THE VIEW FROM ABOVE'],[100,'07 / ORBITAL, OPEN']
+  [0,'01 / A DELICATE BALANCE'],[24,'02 / THE ORBITAL NETWORK'],[51,'03 / A CROWDED FRONTIER'],[79,'04 / COMPLEXITY INCREASES'],[108,'05 / A SHARED ENVIRONMENT'],[140,'06 / THE VIEW FROM ABOVE'],[171,'07 / ORBITAL, OPEN']
 ];
 function fitSequence(){
   const dpr=Math.min(devicePixelRatio||1,2), w=sequenceCanvas.parentElement.clientWidth,h=sequenceCanvas.parentElement.clientHeight;
