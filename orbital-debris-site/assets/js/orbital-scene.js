@@ -133,16 +133,109 @@ export function createOrbitalScene(canvas) {
   }
 
   function addMarker(object, color = 0x70d9eb, size = 1) {
-    const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(0.027 * size, 14, 12),
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.38, roughness: 0.38 })
+  // Invisible selection sphere: preserves existing click detection
+  const marker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.027 * size, 16, 12),
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    })
+  );
+
+  marker.userData.object = object;
+
+  if (object.category === 'debris') {
+    // Irregular metallic debris
+    const geometry = new THREE.IcosahedronGeometry(0.019 * size, 1);
+    const positions = geometry.attributes.position;
+
+    for (let i = 0; i < positions.count; i++) {
+      const factor = 0.75 + 0.5 * Math.sin(i * 12.37);
+      positions.setXYZ(
+        i,
+        positions.getX(i) * factor,
+        positions.getY(i) * factor,
+        positions.getZ(i) * factor
+      );
+    }
+
+    geometry.computeVertexNormals();
+
+    const debris = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        color: 0x89949e,
+        metalness: 0.85,
+        roughness: 0.42,
+        flatShading: true
+      })
     );
-    marker.userData.object = object;
-    marker.position.set(0, 0, 0);
-    root.add(marker);
-    pickables.push(marker);
-    return marker;
+
+    marker.add(debris);
+
+  } else {
+    // Satellite main body
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.018, 0.015, 0.015),
+      new THREE.MeshStandardMaterial({
+        color: 0xc4ccd3,
+        metalness: 0.85,
+        roughness: 0.28
+      })
+    );
+
+    marker.add(body);
+
+    // Solar panels
+    const panelMaterial = new THREE.MeshStandardMaterial({
+      color: 0x183e70,
+      metalness: 0.55,
+      roughness: 0.3,
+      side: THREE.DoubleSide
+    });
+
+    const panelGeometry = new THREE.BoxGeometry(
+      0.028, 0.002, 0.018
+    );
+
+    const leftPanel = new THREE.Mesh(
+      panelGeometry,
+      panelMaterial
+    );
+
+    leftPanel.position.x = -0.025;
+    marker.add(leftPanel);
+
+    const rightPanel = new THREE.Mesh(
+      panelGeometry,
+      panelMaterial
+    );
+
+    rightPanel.position.x = 0.025;
+    marker.add(rightPanel);
+
+    // Small antenna
+    const antenna = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.001, 0.001, 0.018, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xd8dce0,
+        metalness: 0.9,
+        roughness: 0.25
+      })
+    );
+
+    antenna.position.y = 0.012;
+    marker.add(antenna);
   }
+
+  marker.position.set(0, 0, 0);
+
+  root.add(marker);
+  pickables.push(marker);
+
+  return marker;
+}
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
