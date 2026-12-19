@@ -4,6 +4,49 @@ export const EARTH_RADIUS_KM = 6378.137;
 export const EARTH_MU_KM3_S2 = 398600.4418;
 export const DEG = Math.PI / 180;
 const TLE_URL = '/api/tle';
+const JULIAN_UNIX_EPOCH = 2440587.5;
+const DAY_SECONDS = 86400;
+
+function julianDate(date) {
+  return JULIAN_UNIX_EPOCH + date.getTime() / (DAY_SECONDS * 1000);
+}
+
+export function greenwichMeanSiderealTime(date) {
+  const jd = julianDate(date);
+  const centuries = (jd - 2451545) / 36525;
+  const degrees = 280.46061837 +
+    360.98564736629 * (jd - 2451545) +
+    0.000387933 * centuries ** 2 -
+    centuries ** 3 / 38710000;
+  return ((degrees % 360) + 360) % 360 * DEG;
+}
+
+export function sunDirectionEci(date) {
+  const daysSinceJ2000 = julianDate(date) - 2451545;
+  const meanLongitude = ((280.460 + 0.9856474 * daysSinceJ2000) % 360 + 360) % 360 * DEG;
+  const meanAnomaly = ((357.528 + 0.9856003 * daysSinceJ2000) % 360 + 360) % 360 * DEG;
+  const eclipticLongitude = meanLongitude +
+    (1.915 * Math.sin(meanAnomaly) + 0.020 * Math.sin(2 * meanAnomaly)) * DEG;
+  const obliquity = (23.439 - 0.0000004 * daysSinceJ2000) * DEG;
+  return {
+    x: Math.cos(eclipticLongitude),
+    y: Math.cos(obliquity) * Math.sin(eclipticLongitude),
+    z: Math.sin(obliquity) * Math.sin(eclipticLongitude)
+  };
+}
+
+export function orbitalPeriodSeconds(semiMajorAxisKm) {
+  if (!Number.isFinite(semiMajorAxisKm) || semiMajorAxisKm <= EARTH_RADIUS_KM) return NaN;
+  return 2 * Math.PI * Math.sqrt(semiMajorAxisKm ** 3 / EARTH_MU_KM3_S2);
+}
+
+function parseTleEpoch(line1) {
+  const yearField = Number(line1.slice(18, 20));
+  const dayOfYear = Number(line1.slice(20, 32));
+  if (!Number.isInteger(yearField) || !Number.isFinite(dayOfYear) || dayOfYear < 1 || dayOfYear >= 367) return null;
+  const year = yearField >= 57 ? 1900 + yearField : 2000 + yearField;
+  return new Date(Date.UTC(year, 0, 1) + (dayOfYear - 1) * DAY_SECONDS * 1000);
+}
 
 export function parseTle(text) {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -23,6 +66,7 @@ export function parseTle(text) {
         name,
         kind: 'tle',
         source: 'CelesTrak',
+        epoch: parseTleEpoch(line1),
         line1,
         line2,
         satrec
@@ -65,11 +109,17 @@ export async function loadCatalog() {
     if (objects.length < 2) throw new Error('The CelesTrak TLE response contained fewer than two valid objects.');
     const sourceTimestamp = response.headers.get('x-orbital-source-fetched-at');
     const parsedTimestamp = sourceTimestamp ? new Date(sourceTimestamp) : new Date();
+    const fetchedAt = Number.isFinite(parsedTimestamp.getTime()) ? parsedTimestamp : new Date();
+    const staleCount = objects.filter((object) =>
+      object.epoch && fetchedAt.getTime() - object.epoch.getTime() > 14 * DAY_SECONDS * 1000
+    ).length;
     return {
       objects,
       source: 'live',
-      fetchedAt: Number.isFinite(parsedTimestamp.getTime()) ? parsedTimestamp : new Date(),
-      warning: ''
+      fetchedAt,
+      warning: staleCount
+        ? `${staleCount} TLE records are more than 14 days past epoch; treat their propagated positions cautiously.`
+        : ''
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown feed error';
@@ -83,7 +133,8 @@ export async function loadCatalog() {
 export function propagateKepler(elements, date, epoch = new Date()) {
   const a = Number(elements.a);
   const e = Number(elements.e);
-  if (!Number.isFinite(a) || a <= EARTH_RADIUS_KM || !Number.isFinite(e) || e < 0 || e >= 1) return null;
+  if (!Number.isFinite(a) || a <= EARTH_RADIUS_KM || !Number.isFinite(e) || e < 0 || e >= 1 ||
+      a * (1 - e) <= EARTH_RADIUS_KM) return null;
   const meanMotion = Math.sqrt(EARTH_MU_KM3_S2 / (a * a * a));
   const elapsedSeconds = (date.getTime() - epoch.getTime()) / 1000;
   let meanAnomaly = ((Number(elements.meanAnomaly) || 0) + meanMotion * elapsedSeconds) % (2 * Math.PI);

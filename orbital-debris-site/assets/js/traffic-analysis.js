@@ -6,14 +6,17 @@ import {
   formatKmS,
   loadCatalog,
   propagateObject,
-  stateDistanceKm
+  stateDistanceKm,
+  stateToElements,
+  EARTH_RADIUS_KM
 } from './orbital-core.js';
 import { createOrbitalScene } from './orbital-scene.js';
 
 const $ = (id) => document.getElementById(id);
 const scene = createOrbitalScene($('analysisCanvas'));
 const trajectoryGroup = new THREE.Group();
-scene.root.add(trajectoryGroup);
+const fragmentGroup = new THREE.Group();
+scene.root.add(trajectoryGroup, fragmentGroup);
 const chartCanvas = $('separationChart');
 const chartContext = chartCanvas.getContext('2d');
 let objects = [];
@@ -39,7 +42,8 @@ document.querySelectorAll('.module-topbar nav a').forEach((link) => {
 
 function setDataState(catalog) {
   if (catalog.source === 'live') {
-    $('dataStatus').textContent = `LIVE CELESTRAK · ${catalog.objects.length} STATION TLES · ${catalog.fetchedAt.toISOString().slice(0, 16)}Z`;
+    $('dataStatus').textContent = `LIVE CELESTRAK · ${catalog.objects.length} STATION TLES · ${catalog.fetchedAt.toISOString().slice(0, 16)}Z${catalog.warning ? ' · STALE TLE' : ''}`;
+    if (catalog.warning) $('dataStatus').title = catalog.warning;
   } else {
     $('dataBadge').classList.add('demo');
     $('dataStatus').textContent = 'DEMONSTRATION DATA · LIVE FEED UNAVAILABLE';
@@ -84,9 +88,24 @@ function tracksAreIndistinguishable(objectA, objectB, start) {
   });
 }
 
-function clearSceneGroup() {
-  for (const child of [...trajectoryGroup.children]) {
-    trajectoryGroup.remove(child);
+function tracksMayBeCoLocated(objectA, objectB, start) {
+  if (objectA.kind !== 'tle' || objectB.kind !== 'tle') return false;
+  return [start, new Date(start.getTime() + 3600 * 1000)].every((date) => {
+    const stateA = propagateObject(objectA, date);
+    const stateB = propagateObject(objectB, date);
+    if (!stateA || !stateB) return false;
+    const relativeSpeed = Math.hypot(
+      stateA.velocity.x - stateB.velocity.x,
+      stateA.velocity.y - stateB.velocity.y,
+      stateA.velocity.z - stateB.velocity.z
+    );
+    return stateDistanceKm(stateA.position, stateB.position) < 1 && relativeSpeed < 0.01;
+  });
+}
+
+function clearSceneGroup(group = trajectoryGroup) {
+  for (const child of [...group.children]) {
+    group.remove(child);
     child.geometry?.dispose();
     child.material?.dispose();
   }
@@ -95,6 +114,10 @@ function clearSceneGroup() {
 function clearAnalysisReadouts() {
   analysis = null;
   clearSceneGroup();
+  clearSceneGroup(fragmentGroup);
+  $('hypotheticalCollision').disabled = true;
+  $('clearCollision').disabled = true;
+  $('collisionStatus').textContent = 'Calculate closest approach for a selected pair to enable this hypothetical scenario.';
   chartContext.clearRect(0, 0, chartCanvas.width, chartCanvas.height);
   $('minimumSeparation').textContent = '—';
   $('closestTime').textContent = 'No valid result for this pair';
@@ -233,8 +256,12 @@ function calculate() {
   }
 
   $('analyseButton').disabled = true;
+  $('hypotheticalCollision').disabled = true;
+  $('clearCollision').disabled = true;
+  clearSceneGroup(fragmentGroup);
+  $('collisionStatus').textContent = 'Waiting for a valid closest-approach result.';
   $('analysisMessage').textContent = 'Propagating both objects across the selected interval…';
-  $('analysisMessage').classList.remove('error');
+  $('analysisMessage').classList.remove('error', 'caution');
   requestAnimationFrame(() => {
     try {
       analysisDurationSeconds = Number($('analysisHours').value) * 3600;
@@ -248,7 +275,13 @@ function calculate() {
       $('sampleIndex').max = String(analysis.series.length - 1);
       $('sampleIndex').value = '0';
       $('sampleIndex').disabled = analysis.series.length < 2;
-      $('analysisMessage').textContent = `Analysis complete for ${objectA.name} and ${objectB.name}. These are propagated positions, not a collision forecast.`;
+      const mayBeCoLocated = closest.separationKm < 1 && closest.relativeVelocityKmS < 0.01;
+      $('analysisMessage').textContent = mayBeCoLocated
+        ? `These TLEs show a separation below 1 km with very low relative speed; they may represent co-orbital or connected station components. This is not a collision alert or probability.`
+        : `Analysis complete for ${objectA.name} and ${objectB.name}. These are propagated positions, not a collision forecast.`;
+      $('analysisMessage').classList.toggle('caution', mayBeCoLocated);
+      $('hypotheticalCollision').disabled = false;
+      $('collisionStatus').textContent = 'Optional: this scenario forces contact at Object A’s state at the calculated minimum; Object B is displaced and co-moved there.';
       renderTrajectory();
       updateSample();
     } catch (error) {
@@ -260,6 +293,65 @@ function calculate() {
   });
 }
 
+function runHypotheticalCollision() {
+  if (!analysis) return;
+  clearSceneGroup(fragmentGroup);
+  const { date, stateA, stateB, separationKm } = analysis.closest;
+  const contactPosition = stateA.position;
+  const contactVelocity = stateA.velocity;
+  if (Math.hypot(contactPosition.x, contactPosition.y, contactPosition.z) <= EARTH_RADIUS_KM + 80) {
+    $('collisionStatus').textContent = 'Object A’s propagated contact position is within 80 km of Earth’s reference surface; no fragment trajectories were generated.';
+    $('clearCollision').disabled = true;
+    return;
+  }
+
+  const [objectA, objectB] = selectedObjects();
+  const seed = [...`${objectA.id}:${objectB.id}`].reduce((value, character) => (value * 31 + character.charCodeAt(0)) >>> 0, 90210);
+  let randomState = seed;
+  const random = () => {
+    randomState = (1664525 * randomState + 1013904223) >>> 0;
+    return randomState / 4294967296;
+  };
+  const fragmentCount = 18;
+  const fragmentLifetimeSeconds = 20 * 60;
+  let generated = 0;
+  for (let index = 0; index < fragmentCount; index += 1) {
+    const direction = { x: random() * 2 - 1, y: random() * 2 - 1, z: random() * 2 - 1 };
+    const magnitude = Math.hypot(direction.x, direction.y, direction.z) || 1;
+    const impulse = 0.01 + random() * 0.07;
+    const elements = stateToElements({
+      position: contactPosition,
+      velocity: {
+        x: contactVelocity.x + direction.x / magnitude * impulse,
+        y: contactVelocity.y + direction.y / magnitude * impulse,
+        z: contactVelocity.z + direction.z / magnitude * impulse
+      }
+    });
+    if (!Number.isFinite(elements.a) || elements.e >= 1 ||
+        elements.a * (1 - elements.e) <= EARTH_RADIUS_KM + 80) continue;
+
+    const trail = Array.from({ length: 21 }, (_, sampleIndex) => {
+      const sampleDate = new Date(date.getTime() + fragmentLifetimeSeconds * sampleIndex / 20 * 1000);
+      return propagateObject({ kind: 'kepler', elements, epoch: date }, sampleDate)?.position;
+    }).filter(Boolean);
+    if (trail.length < 2) continue;
+    const color = index % 4 === 0 ? 0xf0a15e : 0xb9c7d2;
+    scene.addOrbitLine(trail, color, 0.34, fragmentGroup);
+    const marker = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.018, 0),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    marker.position.copy(scene.toSceneVector(trail[trail.length - 1]));
+    fragmentGroup.add(marker);
+    generated += 1;
+  }
+
+  if (generated) $('clearCollision').disabled = false;
+  $('collisionStatus').textContent = generated
+    ? `Illustrative breakup only: Object B is hypothetically displaced and co-moved to Object A’s state at ${date.toISOString().replace('T', ' ').slice(0, 19)} UTC (${formatKm(separationKm)} calculated separation). Arbitrary 0.01–0.08 km/s impulses produce ${generated} synthetic fragments, propagated for 20 min with two-body mechanics. No impact physics, mass, or collision probability is modelled.`
+    : 'No bound, above-surface fragment trajectories resulted from the illustrative impulse set. No impact physics or collision probability is modelled.';
+}
+
 async function initialise() {
   $('analysisStart').value = new Date().toISOString().slice(0, 16);
   const catalog = await loadCatalog();
@@ -268,7 +360,9 @@ async function initialise() {
   fillObjectSelect($('objectA'));
   const firstObject = objects[0];
   const distinctSecondObject = firstObject && objects.find((object) =>
-    object.id !== firstObject.id && !tracksAreIndistinguishable(firstObject, object, new Date())
+    object.id !== firstObject.id &&
+    !tracksAreIndistinguishable(firstObject, object, new Date()) &&
+    !tracksMayBeCoLocated(firstObject, object, new Date())
   );
   fillObjectSelect($('objectB'), distinctSecondObject?.id || objects[1]?.id);
   $('objectA').disabled = objects.length < 2;
@@ -287,7 +381,21 @@ async function initialise() {
       if (alternative) $('objectA').value = alternative.id;
     }
   });
+  const invalidateAnalysis = () => {
+    clearAnalysisReadouts();
+    $('analysisMessage').textContent = 'Analysis inputs changed. Recalculate closest approach for the current pair and interval.';
+    $('analysisMessage').classList.remove('error', 'caution');
+  };
+  ['objectA', 'objectB', 'analysisStart', 'analysisHours'].forEach((id) => {
+    $(id).addEventListener('change', invalidateAnalysis);
+  });
   $('analyseButton').addEventListener('click', calculate);
+  $('hypotheticalCollision').addEventListener('click', runHypotheticalCollision);
+  $('clearCollision').addEventListener('click', () => {
+    clearSceneGroup(fragmentGroup);
+    $('clearCollision').disabled = true;
+    $('collisionStatus').textContent = 'Hypothetical fragments cleared. The closest-approach calculation remains unchanged.';
+  });
   $('sampleIndex').addEventListener('input', updateSample);
   chartObserver = new ResizeObserver(drawChart);
   chartObserver.observe(chartCanvas);

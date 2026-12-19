@@ -37,9 +37,9 @@ function getElements() {
     a: EARTH_RADIUS_KM + Number($('altitude').value),
     e: Number($('eccentricity').value),
     i: Number($('inclination').value) * DEG,
-    raan: 42 * DEG,
+    raan: Number($('raan').value) * DEG,
     argp: 15 * DEG,
-    meanAnomaly: 0.3
+    meanAnomaly: Number($('meanAnomaly').value) * DEG
   };
 }
 
@@ -74,6 +74,8 @@ function updateDerived(elements) {
   const periodMinutes = (2 * Math.PI * Math.sqrt((elements.a ** 3) / EARTH_MU_KM3_S2)) / 60;
   $('altitudeValue').textContent = `${Number($('altitude').value).toLocaleString()} km`;
   $('inclinationValue').textContent = `${Number($('inclination').value).toFixed(1)}°`;
+  $('raanValue').textContent = `${Number($('raan').value).toFixed(0)}°`;
+  $('meanAnomalyValue').textContent = `${Number($('meanAnomaly').value).toFixed(0)}°`;
   $('eccentricityValue').textContent = elements.e.toFixed(3);
   $('periodValue').textContent = `${(periodMinutes / 60).toFixed(2)} h`;
   $('periapsisValue').textContent = `${Math.round(periapsisKm - EARTH_RADIUS_KM).toLocaleString()} km`;
@@ -159,6 +161,8 @@ function runFragmentation() {
 function resetLab() {
   $('altitude').value = '550';
   $('inclination').value = '51.6';
+  $('raan').value = '42';
+  $('meanAnomaly').value = '17';
   $('eccentricity').value = '0.02';
   $('fragmentCount').value = '24';
   $('fragmentImpulse').value = '0.08';
@@ -175,6 +179,8 @@ function handleOrbitChange() {
 
 $('altitude').addEventListener('input', handleOrbitChange);
 $('inclination').addEventListener('input', handleOrbitChange);
+$('raan').addEventListener('input', handleOrbitChange);
+$('meanAnomaly').addEventListener('input', handleOrbitChange);
 $('eccentricity').addEventListener('input', handleOrbitChange);
 $('fragmentCount').addEventListener('input', () => { $('fragmentCountValue').textContent = $('fragmentCount').value; });
 $('fragmentImpulse').addEventListener('input', () => { $('fragmentImpulseValue').textContent = `${Number($('fragmentImpulse').value).toFixed(2)} km/s`; });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EARTH_RADIUS_KM } from './orbital-core.js';
+import { EARTH_RADIUS_KM, greenwichMeanSiderealTime, sunDirectionEci } from './orbital-core.js';
 
 export const WORLD_SCALE = 1.68 / EARTH_RADIUS_KM;
 
@@ -7,79 +7,60 @@ export function createOrbitalScene(canvas) {
   const width = Math.max(canvas.parentElement.clientWidth, 1);
   const height = Math.max(canvas.parentElement.clientHeight, 1);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, logarithmicDepthBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = false;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(42, width / height, 0.01, 200);
   camera.position.set(0, 2.4, 8.6);
   camera.layers.enableAll();
+  const initialCameraPosition = camera.position.clone();
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   pmremGenerator.compileEquirectangularShader();
 
+  const root = new THREE.Group();
+  scene.add(root);
   scene.add(new THREE.AmbientLight(0x223344, 0.3));
 
   const sunLight = new THREE.DirectionalLight(0xffffee, 3.2);
   sunLight.position.set(-4, 3, 5);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 0.1;
-  sunLight.shadow.camera.far = 30;
-  sunLight.shadow.camera.left = -12;
-  sunLight.shadow.camera.right = 12;
-  sunLight.shadow.camera.top = 12;
-  sunLight.shadow.camera.bottom = -12;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.02;
-  scene.add(sunLight);
+  sunLight.castShadow = false;
 
   const sunTarget = new THREE.Object3D();
   sunTarget.position.set(0, 0, 0);
-  scene.add(sunTarget);
+  root.add(sunLight, sunTarget);
   sunLight.target = sunTarget;
 
-  const root = new THREE.Group();
-  scene.add(root);
-
   const earthRadius = EARTH_RADIUS_KM * WORLD_SCALE;
+  const earthFrame = new THREE.Group();
+  root.add(earthFrame);
   const textureLoader = new THREE.TextureLoader();
   textureLoader.setCrossOrigin('anonymous');
 
-  const dayTexture = textureLoader.load(
-    'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg'
-  );
+  const dayTexture = textureLoader.load('/assets/textures/earth-blue-marble.jpg');
   dayTexture.colorSpace = THREE.SRGBColorSpace;
   dayTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  const nightTexture = textureLoader.load(
-    'https://unpkg.com/three-globe/example/img/earth-night.jpg'
-  );
+  const nightTexture = textureLoader.load('/assets/textures/earth-lights.png');
   nightTexture.colorSpace = THREE.SRGBColorSpace;
   nightTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  const normalTexture = textureLoader.load(
-    'https://cdn.apewebapps.com/threejs/168/examples/textures/planets/earth_normal_2048.jpg'
-  );
+  const normalTexture = textureLoader.load('/assets/textures/earth-normal.jpg');
   normalTexture.wrapS = normalTexture.wrapT = THREE.RepeatWrapping;
   normalTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  const roughnessTexture = textureLoader.load(
-    'https://cdn.apewebapps.com/threejs/168/examples/textures/planets/earth_specular_2048.jpg'
-  );
-  roughnessTexture.wrapS = roughnessTexture.wrapT = THREE.RepeatWrapping;
-  roughnessTexture.colorSpace = THREE.SRGBColorSpace;
-  roughnessTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const specularTexture = textureLoader.load('/assets/textures/earth-specular.jpg');
+  specularTexture.wrapS = specularTexture.wrapT = THREE.RepeatWrapping;
+  specularTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  const cloudTexture = textureLoader.load(
-    'https://cdn.apewebapps.com/threejs/168/examples/textures/planets/earth_clouds_2048.png'
-  );
+  const cloudTexture = textureLoader.load('/assets/textures/earth-clouds.png');
+  cloudTexture.colorSpace = THREE.SRGBColorSpace;
   cloudTexture.wrapS = cloudTexture.wrapT = THREE.RepeatWrapping;
   cloudTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
@@ -101,21 +82,23 @@ export function createOrbitalScene(canvas) {
   envMapTexture.dispose();
   scene.environment = envMap;
 
-  const earthMaterial = new THREE.MeshStandardMaterial({
+  const earthMaterial = new THREE.MeshPhysicalMaterial({
     map: dayTexture,
     normalMap: normalTexture,
-    normalScale: new THREE.Vector2(0.15, 0.15),
-    roughnessMap: roughnessTexture,
-    roughness: 0.7,
-    metalness: 0.05,
+    normalScale: new THREE.Vector2(0.08, 0.08),
+    specularIntensityMap: specularTexture,
+    specularIntensity: 0.24,
+    roughness: 0.9,
+    metalness: 0.02,
     envMap: envMap,
-    envMapIntensity: 1.0,
-    aoMap: roughnessTexture,
+    envMapIntensity: 0.35,
   });
 
   earthMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.nightTexture = { value: nightTexture };
     shader.uniforms.dayTexture = { value: dayTexture };
+    shader.uniforms.cloudTexture = { value: cloudTexture };
+    shader.uniforms.cloudRotation = { value: 0 };
     shader.uniforms.sunDirection = { value: new THREE.Vector3() };
     shader.uniforms.earthRadius = { value: earthRadius };
     shader.vertexShader = `
@@ -134,6 +117,8 @@ export function createOrbitalScene(canvas) {
     shader.fragmentShader = `
       uniform sampler2D nightTexture;
       uniform sampler2D dayTexture;
+      uniform sampler2D cloudTexture;
+      uniform float cloudRotation;
       uniform vec3 sunDirection;
       uniform float earthRadius;
       varying vec3 vWorldNormal;
@@ -141,16 +126,18 @@ export function createOrbitalScene(canvas) {
       varying vec2 vUv;
       ${shader.fragmentShader}
     `.replace(
-      '#include <dithering_fragment>',
+      '#include <map_fragment>',
       `
+      #include <map_fragment>
       vec3 earthWorldNormal = normalize(vWorldNormal);
       float sunDot = max(dot(earthWorldNormal, normalize(sunDirection)), 0.0);
-      float terminator = smoothstep(-0.02, 0.02, sunDot);
+      float terminator = smoothstep(-0.08, 0.08, sunDot);
       vec3 dayColor = texture2D(dayTexture, vUv).rgb;
       vec3 nightColor = texture2D(nightTexture, vUv).rgb * 2.5;
+      float cloudCover = texture2D(cloudTexture, vec2(fract(vUv.x + cloudRotation), vUv.y)).r;
+      dayColor *= 1.0 - cloudCover * 0.12;
       vec3 albedo = mix(nightColor, dayColor, terminator);
       diffuseColor.rgb = albedo;
-      #include <dithering_fragment>
       `
     );
     earthMaterial.userData.shader = shader;
@@ -160,73 +147,43 @@ export function createOrbitalScene(canvas) {
   const earth = new THREE.Mesh(earthGeometry, earthMaterial);
   earth.castShadow = true;
   earth.receiveShadow = true;
-  root.add(earth);
+  earthFrame.add(earth);
 
-  const atmosphereRadius = earthRadius * 1.025;
-  const atmosphereGeometry = new THREE.SphereGeometry(atmosphereRadius, 128, 128);
+  const atmosphereRadius = earthRadius * 1.015;
+  const atmosphereGeometry = new THREE.SphereGeometry(atmosphereRadius, 128, 96);
   const atmosphereMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uCameraPosition: { value: new THREE.Vector3() },
       uSunDirection: { value: new THREE.Vector3() },
       uEarthRadius: { value: earthRadius },
-      uAtmosphereRadius: { value: atmosphereRadius },
     },
     vertexShader: `
       varying vec3 vWorldPosition;
       varying vec3 vWorldNormal;
-      varying vec3 vViewDir;
       void main() {
         vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
         vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
-        vec4 mvPosition = viewMatrix * modelMatrix * vec4(position, 1.0);
-        vViewDir = normalize(-mvPosition.xyz);
-        gl_Position = projectionMatrix * mvPosition;
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
       uniform vec3 uCameraPosition;
       uniform vec3 uSunDirection;
       uniform float uEarthRadius;
-      uniform float uAtmosphereRadius;
       varying vec3 vWorldPosition;
       varying vec3 vWorldNormal;
-      varying vec3 vViewDir;
-
-      const vec3 rayleighColor = vec3(0.58, 0.68, 1.0);
-      const vec3 mieColor = vec3(0.99, 0.85, 0.65);
-      const float rayleighScaleHeight = 0.008;
-      const float mieScaleHeight = 0.0012;
-
-      float density(float altitude) {
-        return exp(-altitude / rayleighScaleHeight);
-      }
-      float mieDensity(float altitude) {
-        return exp(-altitude / mieScaleHeight);
-      }
-
-      float rayleighPhase(float cosTheta) {
-        return 0.75 * (1.0 + cosTheta * cosTheta);
-      }
-      float miePhase(float cosTheta) {
-        float g = 0.76;
-        return (1.0 - g * g) / (4.0 * 3.14159 * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
-      }
 
       void main() {
-        vec3 sunDir = normalize(uSunDirection);
-        vec3 viewDir = normalize(vViewDir);
-        float altitude = length(vWorldPosition) - uEarthRadius;
-        float density0 = density(altitude);
-        float cosSunView = dot(sunDir, viewDir);
-        float rayleigh = rayleighPhase(cosSunView) * density0 * 1200.0;
-        float mie = miePhase(cosSunView) * mieDensity(altitude) * 8000.0;
-        float fresnel = pow(1.0 - max(dot(viewDir, vWorldNormal), 0.0), 3.0);
-        vec3 color = rayleighColor * rayleigh + mieColor * mie;
-        color *= fresnel * 0.6;
-        if (cosSunView > 0.98) {
-          color += vec3(1.0, 0.9, 0.7) * pow(cosSunView, 200.0) * 0.15;
-        }
-        gl_FragColor = vec4(color, min(min(color.r, color.g), color.b) * 0.8);
+        vec3 normal = normalize(vWorldNormal);
+        vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+        float horizon = pow(1.0 - max(dot(normal, viewDirection), 0.0), 3.0);
+        float sunlit = smoothstep(-0.18, 0.22, dot(normal, normalize(uSunDirection)));
+        float viewSun = max(dot(viewDirection, normalize(uSunDirection)), 0.0);
+        vec3 blueScatter = vec3(0.07, 0.25, 0.72) * (0.65 + 0.35 * viewSun);
+        vec3 twilight = vec3(0.82, 0.34, 0.12) * (1.0 - abs(dot(normal, normalize(uSunDirection))));
+        vec3 color = mix(blueScatter * 0.28, blueScatter + twilight * 0.12, sunlit);
+        float alpha = horizon * mix(0.035, 0.32, sunlit);
+        gl_FragColor = vec4(color, alpha);
       }
     `,
     transparent: true,
@@ -236,23 +193,22 @@ export function createOrbitalScene(canvas) {
   });
 
   const atmosphere = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
-  root.add(atmosphere);
+  earthFrame.add(atmosphere);
 
-  const cloudGeometry = new THREE.SphereGeometry(earthRadius * 1.012, 96, 96);
-  const cloudMaterial = new THREE.MeshPhysicalMaterial({
+  const cloudDriftGroup = new THREE.Group();
+  earthFrame.add(cloudDriftGroup);
+  const cloudGeometry = new THREE.SphereGeometry(earthRadius * 1.006, 128, 96);
+  const cloudMaterial = new THREE.MeshStandardMaterial({
     map: cloudTexture,
+    alphaMap: cloudTexture,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.42,
     depthWrite: false,
-    transmission: 0.95,
-    thickness: 0.01,
-    roughness: 0.9,
-    metalness: 0.0,
-    clearcoat: 0.1,
-    clearcoatRoughness: 0.1,
+    roughness: 1,
+    metalness: 0,
   });
   const clouds = new THREE.Mesh(cloudGeometry, cloudMaterial);
-  root.add(clouds);
+  cloudDriftGroup.add(clouds);
 
   const starCount = 4000;
   const starPositions = new Float32Array(starCount * 3);
@@ -306,7 +262,7 @@ export function createOrbitalScene(canvas) {
   });
   const stars = new THREE.Points(starGeometry, starMaterial);
   stars.renderOrder = -1;
-  scene.add(stars);
+  root.add(stars);
 
   const sunGeometry = new THREE.SphereGeometry(earthRadius * 0.01, 32, 32);
   const sunMaterial = new THREE.MeshBasicMaterial({
@@ -316,8 +272,7 @@ export function createOrbitalScene(canvas) {
     depthWrite: false,
   });
   const sunMesh = new THREE.Mesh(sunGeometry, sunMaterial);
-  sunMesh.position.copy(sunLight.position.clone().normalize().multiplyScalar(85));
-  scene.add(sunMesh);
+  root.add(sunMesh);
 
   const layers = new Map();
   const pickables = [];
@@ -348,7 +303,7 @@ export function createOrbitalScene(canvas) {
     const radius = (EARTH_RADIUS_KM + altitudeKm) * WORLD_SCALE;
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(radius, 36, 20),
-      new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false })
     );
     mesh.name = name;
     mesh.visible = visible;
@@ -493,7 +448,7 @@ export function createOrbitalScene(canvas) {
   });
   canvas.addEventListener('pointercancel', () => { pointerDown = null; });
   canvas.addEventListener('wheel', (event) => {
-    camera.position.z = THREE.MathUtils.clamp(camera.position.z + event.deltaY * 0.004, 2.5, 25);
+    camera.position.z = THREE.MathUtils.clamp(camera.position.z + event.deltaY * 0.004, earthRadius * 1.3, 25);
   }, { passive: true });
 
   const resizeObserver = new ResizeObserver(() => {
@@ -506,18 +461,35 @@ export function createOrbitalScene(canvas) {
   });
   resizeObserver.observe(canvas.parentElement);
 
-  let time = 0;
-  function render() {
-    time += 1/60;
+  const cloudReferenceTime = Date.UTC(2000, 0, 1, 12);
+  function resetCamera() {
+    rotationX = 0;
+    rotationY = 0;
+    camera.position.copy(initialCameraPosition);
+  }
+
+  function render(date = new Date()) {
+    const simulationDate = date instanceof Date && Number.isFinite(date.getTime()) ? date : new Date();
+    const elapsedCloudSeconds = (simulationDate.getTime() - cloudReferenceTime) / 1000;
+    cloudDriftGroup.rotation.y = (elapsedCloudSeconds * 0.0000025) % (2 * Math.PI);
+    earthFrame.rotation.y = greenwichMeanSiderealTime(simulationDate);
+    const localSunDirection = toSceneVector(sunDirectionEci(simulationDate)).normalize();
+    sunLight.position.copy(localSunDirection.clone().multiplyScalar(85));
+    sunMesh.position.copy(localSunDirection.clone().multiplyScalar(85));
     root.rotation.x = rotationX;
     root.rotation.y = rotationY;
-    clouds.rotation.y += 0.00004;
-    atmosphereMaterial.uniforms.uCameraPosition.value.copy(camera.position);
-    atmosphereMaterial.uniforms.uSunDirection.value.copy(sunLight.position.clone().normalize());
+    root.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    const sunWorldDirection = sunLight.getWorldPosition(new THREE.Vector3())
+      .sub(sunTarget.getWorldPosition(new THREE.Vector3()))
+      .normalize();
+    const cameraWorldPosition = camera.getWorldPosition(new THREE.Vector3());
+    atmosphereMaterial.uniforms.uCameraPosition.value.copy(cameraWorldPosition);
+    atmosphereMaterial.uniforms.uSunDirection.value.copy(sunWorldDirection);
     if (earthMaterial.userData.shader) {
-      earthMaterial.userData.shader.uniforms.sunDirection.value.copy(sunLight.position.clone().normalize());
+      earthMaterial.userData.shader.uniforms.sunDirection.value.copy(sunWorldDirection);
+      earthMaterial.userData.shader.uniforms.cloudRotation.value = cloudDriftGroup.rotation.y;
     }
-    sunMesh.position.copy(sunLight.position.clone().normalize().multiplyScalar(85));
     renderer.render(scene, camera);
   }
 
@@ -532,29 +504,27 @@ export function createOrbitalScene(canvas) {
     addLayer,
     addMarker,
     onSelect(callback) { onSelect = callback; },
+    resetCamera,
     render,
     dispose() {
       dayTexture.dispose();
       nightTexture.dispose();
       normalTexture.dispose();
-      roughnessTexture.dispose();
+      specularTexture.dispose();
       cloudTexture.dispose();
       envMap.dispose();
       pmremGenerator.dispose();
-      earthGeometry.dispose();
-      earthMaterial.dispose();
-      atmosphereGeometry.dispose();
-      atmosphereMaterial.dispose();
-      cloudGeometry.dispose();
-      cloudMaterial.dispose();
-      starGeometry.dispose();
-      starMaterial.dispose();
-      sunGeometry.dispose();
-      sunMaterial.dispose();
-      layers.forEach((mesh) => {
-        mesh.geometry.dispose();
-        mesh.material.dispose();
+      const disposedMaterials = new Set();
+      scene.traverse((object) => {
+        object.geometry?.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.filter(Boolean).forEach((material) => {
+          if (disposedMaterials.has(material)) return;
+          disposedMaterials.add(material);
+          material.dispose();
+        });
       });
+      resizeObserver.disconnect();
       renderer.dispose();
     },
   };

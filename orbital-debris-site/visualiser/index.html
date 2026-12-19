@@ -28,7 +28,7 @@
     <section class="module-layout visualiser-layout">
       <div class="scene-panel">
         <canvas id="visualiserCanvas" aria-label="Interactive Earth-centred orbital visualisation"></canvas>
-        <div class="scene-hud hud-top"><span>EARTH-CENTRED INERTIAL</span><span id="sceneClock">—</span></div>
+        <div class="scene-hud hud-top"><span>INERTIAL VIEW · TLE FRAME TEME</span><span id="sceneClock">—</span></div>
         <div class="scene-hud hud-bottom"><span>DRAG TO ROTATE · SCROLL TO ZOOM</span><span>POSITIONS: SGP4 / TWO-BODY</span></div>
         <div class="scene-legend"><span><i class="legend-dot live-dot-color"></i> CelesTrak TLE</span><span><i class="legend-dot inactive-dot-color"></i> Demonstration object</span><span><i class="legend-dot debris-dot-color"></i> Synthetic fragment</span></div>
       </div>
@@ -36,26 +36,35 @@
         <section class="control-card">
           <div class="card-heading"><h2>Simulation clock</h2><span class="small-status">PROPAGATED</span></div>
           <output id="timeReadout" class="time-readout">—</output>
-          <div class="time-controls"><button id="timePlay" type="button" class="control-button">Ⅱ PAUSE</button><label class="sr-only" for="timeRate">Simulation rate</label><select id="timeRate" class="select-control"><option value="1">60×</option><option value="5">300×</option><option value="30">1800×</option></select></div>
-          <label class="field-label" for="timeOffset">OFFSET FROM NOW <output id="timeOffsetValue">0 min</output></label>
+          <div class="time-controls"><button id="timePlay" type="button" class="control-button">Ⅱ PAUSE</button><label class="sr-only" for="timeRate">Simulation rate</label><select id="timeRate" class="select-control"><option value="60">60×</option><option value="300">300×</option><option value="1800">1800×</option></select><button id="resetTime" type="button" class="control-button">RESET</button></div>
+          <label class="field-label" for="timeOffset">OFFSET FROM REFERENCE <output id="timeOffsetValue">0 min</output></label>
           <input id="timeOffset" class="range-control" type="range" min="-180" max="180" step="1" value="0">
-          <p class="field-note">Time controls advance the propagated model clock; they do not represent a forecast of future maneuvers.</p>
+          <p class="field-note">The reference time is when the catalog was fetched. Time controls do not forecast maneuvers.</p>
         </section>
         <section class="control-card">
-          <div class="card-heading"><h2>Orbital layers</h2><span class="small-status">ALTITUDE BANDS</span></div>
-          <label class="check-row"><span>LEO · 200–2,000 km</span><input type="checkbox" data-layer="LEO" checked><i></i></label>
-          <label class="check-row"><span>MEO · 2,000–35,786 km</span><input type="checkbox" data-layer="MEO" checked><i></i></label>
-          <label class="check-row"><span>GEO · 35,786 km</span><input type="checkbox" data-layer="GEO" checked><i></i></label>
-          <label class="check-row"><span>Synthetic debris field</span><input id="showDebris" type="checkbox" checked><i></i></label>
+          <div class="card-heading"><h2>Object visibility</h2><span class="small-status">SCENE LAYERS</span></div>
+          <label class="check-row"><span>Operational · CelesTrak</span><input id="showActive" type="checkbox" checked><i></i></label>
+          <label class="check-row"><span>Inactive · demonstration</span><input id="showInactive" type="checkbox" checked><i></i></label>
+          <label class="check-row"><span>Other simulated objects</span><input id="showDemonstration" type="checkbox" checked><i></i></label>
+          <label class="check-row"><span>Synthetic debris</span><input id="showDebris" type="checkbox" checked><i></i></label>
+          <label class="check-row"><span>Orbital trajectories</span><input id="showOrbits" type="checkbox" checked><i></i></label>
+          <button id="resetCamera" class="control-button full-control" type="button">RESET CAMERA VIEW</button>
+          <p class="field-note">Marker geometry is enlarged for visibility; readouts use propagated positions and physical kilometres.</p>
+        </section>
+        <section class="control-card">
+          <div class="card-heading"><h2>Reference shells</h2><span class="small-status">SCHEMATIC ALTITUDE</span></div>
+          <label class="check-row"><span>LEO · 2,000 km</span><input type="checkbox" data-layer="LEO"><i></i></label>
+          <label class="check-row"><span>MEO · 20,200 km</span><input type="checkbox" data-layer="MEO"><i></i></label>
+          <label class="check-row"><span>GEO · 35,786 km</span><input type="checkbox" data-layer="GEO"><i></i></label>
         </section>
         <section class="control-card object-card-panel">
           <div class="card-heading"><h2>Objects</h2><span id="objectCount" class="small-status">LOADING</span></div>
           <div id="objectList" class="object-list" aria-label="Select an orbital object"></div>
-          <div class="selected-object"><span class="eyebrow">SELECTED OBJECT</span><h3 id="selectedName">Loading ephemerides…</h3><dl><div><dt>CLASS</dt><dd id="selectedClass">—</dd></div><div><dt>ALTITUDE</dt><dd id="selectedAltitude">—</dd></div><div><dt>SPEED</dt><dd id="selectedSpeed">—</dd></div><div><dt>ECI POSITION</dt><dd id="selectedPosition">—</dd></div></dl><p id="selectedSource" class="field-note">—</p></div>
+          <div class="selected-object"><span class="eyebrow">SELECTED OBJECT</span><h3 id="selectedName">Loading ephemerides…</h3><dl><div><dt>CLASS</dt><dd id="selectedClass">—</dd></div><div><dt>CATALOGUE ID</dt><dd id="selectedId">—</dd></div><div><dt>DATA EPOCH</dt><dd id="selectedEpoch">—</dd></div><div><dt>ALTITUDE</dt><dd id="selectedAltitude">—</dd></div><div><dt>SPEED</dt><dd id="selectedSpeed">—</dd></div><div><dt>OSCULATING a</dt><dd id="selectedSemiMajorAxis">—</dd></div><div><dt>ECCENTRICITY</dt><dd id="selectedEccentricity">—</dd></div><div><dt>INCLINATION</dt><dd id="selectedInclination">—</dd></div><div><dt>PERIOD</dt><dd id="selectedPeriod">—</dd></div><div><dt>POSITION · km</dt><dd id="selectedPosition">—</dd></div></dl><p id="selectedSource" class="field-note">—</p></div>
         </section>
       </aside>
     </section>
-    <p class="scientific-note"><strong>DATA NOTE</strong> CelesTrak station elements are fetched live when available and propagated with SGP4. The extra inactive objects and debris are synthetic demonstrations, not tracked objects or live catalogue data. Orbital layers are illustrative altitude references and are not to scale.</p>
+    <p class="scientific-note"><strong>DATA NOTE</strong> Live station TLEs are propagated with SGP4 (TEME); synthetic orbital objects use two-body propagation in an inertial frame. Demonstration fragments are derived from a fixed parent orbit with idealised velocity impulses. The frames are approximate for mixed-source comparisons; no covariance or collision probability is calculated. Orbital lines and layers are schematic, and object models are enlarged for visibility.</p>
   </main>
   <script type="module" src="/assets/js/visualiser.js"></script>
 </body>
