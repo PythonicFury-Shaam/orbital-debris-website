@@ -6,77 +6,258 @@ export const WORLD_SCALE = 1.68 / EARTH_RADIUS_KM;
 export function createOrbitalScene(canvas) {
   const width = Math.max(canvas.parentElement.clientWidth, 1);
   const height = Math.max(canvas.parentElement.clientHeight, 1);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x030811);
-  const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 120);
+  scene.background = new THREE.Color(0x000000);
+  const camera = new THREE.PerspectiveCamera(42, width / height, 0.01, 200);
   camera.position.set(0, 2.4, 8.6);
-  scene.add(new THREE.AmbientLight(0x829bb5, 1.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.8);
-  sun.position.set(-4, 3, 5);
-  scene.add(sun);
+  camera.layers.enableAll();
+
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  pmremGenerator.compileEquirectangularShader();
+
+  scene.add(new THREE.AmbientLight(0x223344, 0.3));
+
+  const sunLight = new THREE.DirectionalLight(0xffffee, 3.2);
+  sunLight.position.set(-4, 3, 5);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 0.1;
+  sunLight.shadow.camera.far = 30;
+  sunLight.shadow.camera.left = -12;
+  sunLight.shadow.camera.right = 12;
+  sunLight.shadow.camera.top = 12;
+  sunLight.shadow.camera.bottom = -12;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.02;
+  scene.add(sunLight);
+
+  const sunTarget = new THREE.Object3D();
+  sunTarget.position.set(0, 0, 0);
+  scene.add(sunTarget);
+  sunLight.target = sunTarget;
 
   const root = new THREE.Group();
   scene.add(root);
+
   const earthRadius = EARTH_RADIUS_KM * WORLD_SCALE;
-  const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(earthRadius, 72, 72),
-    new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 24, specular: 0x345d79 })
-  );
-   const textureLoader = new THREE.TextureLoader();
+  const textureLoader = new THREE.TextureLoader();
   textureLoader.setCrossOrigin('anonymous');
 
-  // Realistic Earth surface texture
-  const texture = textureLoader.load(
+  const dayTexture = textureLoader.load(
     'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg'
   );
-  texture.colorSpace = THREE.SRGBColorSpace;
+  dayTexture.colorSpace = THREE.SRGBColorSpace;
+  dayTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  // Surface detail
+  const nightTexture = textureLoader.load(
+    'https://unpkg.com/three-globe/example/img/earth-night.jpg'
+  );
+  nightTexture.colorSpace = THREE.SRGBColorSpace;
+  nightTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
   const normalTexture = textureLoader.load(
     'https://cdn.apewebapps.com/threejs/168/examples/textures/planets/earth_normal_2048.jpg'
   );
+  normalTexture.wrapS = normalTexture.wrapT = THREE.RepeatWrapping;
+  normalTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  // Ocean reflections
-  const specularTexture = textureLoader.load(
+  const roughnessTexture = textureLoader.load(
     'https://cdn.apewebapps.com/threejs/168/examples/textures/planets/earth_specular_2048.jpg'
   );
+  roughnessTexture.wrapS = roughnessTexture.wrapT = THREE.RepeatWrapping;
+  roughnessTexture.colorSpace = THREE.SRGBColorSpace;
+  roughnessTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  earth.material.map = texture;
-  earth.material.normalMap = normalTexture;
-  earth.material.normalScale.set(0.45, 0.45);
-  earth.material.specularMap = specularTexture;
-  earth.material.specular.set(0x444444);
-  earth.material.shininess = 18;
-  earth.material.needsUpdate = true;
-
-  root.add(earth);
-
-  // Separate rotating cloud layer
-  const cloudsTexture = textureLoader.load(
+  const cloudTexture = textureLoader.load(
     'https://cdn.apewebapps.com/threejs/168/examples/textures/planets/earth_clouds_2048.png'
   );
+  cloudTexture.wrapS = cloudTexture.wrapT = THREE.RepeatWrapping;
+  cloudTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  const clouds = new THREE.Mesh(
-    new THREE.SphereGeometry(earthRadius * 1.012, 96, 96),
-    new THREE.MeshPhongMaterial({
-      map: cloudsTexture,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false
-    })
-  );
+  const environmentCanvas = document.createElement('canvas');
+  environmentCanvas.width = 512;
+  environmentCanvas.height = 256;
+  const environmentContext = environmentCanvas.getContext('2d');
+  const environmentGradient = environmentContext.createLinearGradient(0, 0, 0, environmentCanvas.height);
+  environmentGradient.addColorStop(0, '#07101e');
+  environmentGradient.addColorStop(0.48, '#314a62');
+  environmentGradient.addColorStop(0.63, '#d58a60');
+  environmentGradient.addColorStop(1, '#101a2a');
+  environmentContext.fillStyle = environmentGradient;
+  environmentContext.fillRect(0, 0, environmentCanvas.width, environmentCanvas.height);
+  const envMapTexture = new THREE.CanvasTexture(environmentCanvas);
+  envMapTexture.mapping = THREE.EquirectangularReflectionMapping;
+  envMapTexture.colorSpace = THREE.SRGBColorSpace;
+  const envMap = pmremGenerator.fromEquirectangular(envMapTexture).texture;
+  envMapTexture.dispose();
+  scene.environment = envMap;
 
+  const earthMaterial = new THREE.MeshStandardMaterial({
+    map: dayTexture,
+    normalMap: normalTexture,
+    normalScale: new THREE.Vector2(0.15, 0.15),
+    roughnessMap: roughnessTexture,
+    roughness: 0.7,
+    metalness: 0.05,
+    envMap: envMap,
+    envMapIntensity: 1.0,
+    aoMap: roughnessTexture,
+  });
+
+  earthMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.nightTexture = { value: nightTexture };
+    shader.uniforms.dayTexture = { value: dayTexture };
+    shader.uniforms.sunDirection = { value: new THREE.Vector3() };
+    shader.uniforms.earthRadius = { value: earthRadius };
+    shader.vertexShader = `
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      varying vec2 vUv;
+      ${shader.vertexShader}
+    `.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+      vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+      vUv = uv;
+      `
+    );
+    shader.fragmentShader = `
+      uniform sampler2D nightTexture;
+      uniform sampler2D dayTexture;
+      uniform vec3 sunDirection;
+      uniform float earthRadius;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      varying vec2 vUv;
+      ${shader.fragmentShader}
+    `.replace(
+      '#include <dithering_fragment>',
+      `
+      vec3 earthWorldNormal = normalize(vWorldNormal);
+      float sunDot = max(dot(earthWorldNormal, normalize(sunDirection)), 0.0);
+      float terminator = smoothstep(-0.02, 0.02, sunDot);
+      vec3 dayColor = texture2D(dayTexture, vUv).rgb;
+      vec3 nightColor = texture2D(nightTexture, vUv).rgb * 2.5;
+      vec3 albedo = mix(nightColor, dayColor, terminator);
+      diffuseColor.rgb = albedo;
+      #include <dithering_fragment>
+      `
+    );
+    earthMaterial.userData.shader = shader;
+  };
+
+  const earthGeometry = new THREE.SphereGeometry(earthRadius, 128, 128);
+  const earth = new THREE.Mesh(earthGeometry, earthMaterial);
+  earth.castShadow = true;
+  earth.receiveShadow = true;
+  root.add(earth);
+
+  const atmosphereRadius = earthRadius * 1.025;
+  const atmosphereGeometry = new THREE.SphereGeometry(atmosphereRadius, 128, 128);
+  const atmosphereMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uCameraPosition: { value: new THREE.Vector3() },
+      uSunDirection: { value: new THREE.Vector3() },
+      uEarthRadius: { value: earthRadius },
+      uAtmosphereRadius: { value: atmosphereRadius },
+    },
+    vertexShader: `
+      varying vec3 vWorldPosition;
+      varying vec3 vWorldNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+        vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+        vec4 mvPosition = viewMatrix * modelMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPosition.xyz);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uCameraPosition;
+      uniform vec3 uSunDirection;
+      uniform float uEarthRadius;
+      uniform float uAtmosphereRadius;
+      varying vec3 vWorldPosition;
+      varying vec3 vWorldNormal;
+      varying vec3 vViewDir;
+
+      const vec3 rayleighColor = vec3(0.58, 0.68, 1.0);
+      const vec3 mieColor = vec3(0.99, 0.85, 0.65);
+      const float rayleighScaleHeight = 0.008;
+      const float mieScaleHeight = 0.0012;
+
+      float density(float altitude) {
+        return exp(-altitude / rayleighScaleHeight);
+      }
+      float mieDensity(float altitude) {
+        return exp(-altitude / mieScaleHeight);
+      }
+
+      float rayleighPhase(float cosTheta) {
+        return 0.75 * (1.0 + cosTheta * cosTheta);
+      }
+      float miePhase(float cosTheta) {
+        float g = 0.76;
+        return (1.0 - g * g) / (4.0 * 3.14159 * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
+      }
+
+      void main() {
+        vec3 sunDir = normalize(uSunDirection);
+        vec3 viewDir = normalize(vViewDir);
+        float altitude = length(vWorldPosition) - uEarthRadius;
+        float density0 = density(altitude);
+        float cosSunView = dot(sunDir, viewDir);
+        float rayleigh = rayleighPhase(cosSunView) * density0 * 1200.0;
+        float mie = miePhase(cosSunView) * mieDensity(altitude) * 8000.0;
+        float fresnel = pow(1.0 - max(dot(viewDir, vWorldNormal), 0.0), 3.0);
+        vec3 color = rayleighColor * rayleigh + mieColor * mie;
+        color *= fresnel * 0.6;
+        if (cosSunView > 0.98) {
+          color += vec3(1.0, 0.9, 0.7) * pow(cosSunView, 200.0) * 0.15;
+        }
+        gl_FragColor = vec4(color, min(min(color.r, color.g), color.b) * 0.8);
+      }
+    `,
+    transparent: true,
+    side: THREE.BackSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const atmosphere = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
+  root.add(atmosphere);
+
+  const cloudGeometry = new THREE.SphereGeometry(earthRadius * 1.012, 96, 96);
+  const cloudMaterial = new THREE.MeshPhysicalMaterial({
+    map: cloudTexture,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    transmission: 0.95,
+    thickness: 0.01,
+    roughness: 0.9,
+    metalness: 0.0,
+    clearcoat: 0.1,
+    clearcoatRoughness: 0.1,
+  });
+  const clouds = new THREE.Mesh(cloudGeometry, cloudMaterial);
   root.add(clouds);
-  root.add(new THREE.Mesh(
-    new THREE.SphereGeometry(earthRadius * 1.045, 64, 64),
-    new THREE.MeshBasicMaterial({ color: 0x58bee8, transparent: true, opacity: 0.12, side: THREE.BackSide })
-  ));
 
+  const starCount = 4000;
+  const starPositions = new Float32Array(starCount * 3);
+  const starColors = new Float32Array(starCount * 3);
+  const starSizes = new Float32Array(starCount);
   const random = (() => {
     let seed = 42017;
     return () => {
@@ -84,15 +265,59 @@ export function createOrbitalScene(canvas) {
       return seed / 4294967296;
     };
   })();
-  const stars = [];
-  for (let index = 0; index < 1300; index += 1) {
-    const vector = new THREE.Vector3((random() - 0.5) * 36, (random() - 0.5) * 22, (random() - 0.5) * 36);
-    if (vector.length() < 5) vector.multiplyScalar(2);
-    stars.push(vector.x, vector.y, vector.z);
+
+  for (let i = 0; i < starCount; i++) {
+    const radius = 12 + random() * 28;
+    const theta = random() * Math.PI * 2;
+    const phi = Math.acos(2 * random() - 1);
+    starPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+    starPositions[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
+    starPositions[i * 3 + 2] = radius * Math.cos(phi);
+
+    const temp = 3000 + random() * 7000;
+    const t = temp / 10000;
+    let r, g, b;
+    if (t <= 0.66) {
+      r = 1.0;
+      g = t * 1.5;
+      b = 0.0;
+    } else {
+      r = 1.0;
+      g = 1.0;
+      b = (t - 0.66) * 2.94;
+    }
+    starColors[i * 3] = r;
+    starColors[i * 3 + 1] = g;
+    starColors[i * 3 + 2] = b;
+    starSizes[i] = 0.015 + random() * 0.035;
   }
+
   const starGeometry = new THREE.BufferGeometry();
-  starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(stars, 3));
-  scene.add(new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0x9eb9d1, size: 0.025, transparent: true, opacity: 0.72 })));
+  starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+  starGeometry.setAttribute('size', new THREE.BufferAttribute(starSizes, 1));
+  const starMaterial = new THREE.PointsMaterial({
+    size: 0.03,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.85,
+    sizeAttenuation: true,
+    depthWrite: false,
+  });
+  const stars = new THREE.Points(starGeometry, starMaterial);
+  stars.renderOrder = -1;
+  scene.add(stars);
+
+  const sunGeometry = new THREE.SphereGeometry(earthRadius * 0.01, 32, 32);
+  const sunMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffee,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const sunMesh = new THREE.Mesh(sunGeometry, sunMaterial);
+  sunMesh.position.copy(sunLight.position.clone().normalize().multiplyScalar(85));
+  scene.add(sunMesh);
 
   const layers = new Map();
   const pickables = [];
@@ -110,10 +335,11 @@ export function createOrbitalScene(canvas) {
     const vectors = points.map(toSceneVector).filter((point) => point.toArray().every(Number.isFinite));
     if (vectors.length < 2) return null;
     const geometry = new THREE.BufferGeometry().setFromPoints(vectors);
-    const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+    const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
     const line = closed
       ? new THREE.LineLoop(geometry, material)
       : new THREE.Line(geometry, material);
+    line.renderOrder = 1;
     parent.add(line);
     return line;
   }
@@ -122,119 +348,121 @@ export function createOrbitalScene(canvas) {
     const radius = (EARTH_RADIUS_KM + altitudeKm) * WORLD_SCALE;
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(radius, 36, 20),
-      new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.1, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })
     );
     mesh.name = name;
     mesh.visible = visible;
+    mesh.renderOrder = 2;
     root.add(mesh);
     layers.set(name, mesh);
     return mesh;
   }
 
   function addMarker(object, color = 0x70d9eb, size = 1) {
-  // Invisible selection sphere: preserves existing click detection
-  const marker = new THREE.Mesh(
-    new THREE.SphereGeometry(0.027 * size, 16, 12),
-    new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false
-    })
-  );
+    const marker = new THREE.Group();
+    marker.userData.object = object;
 
-  marker.userData.object = object;
+    if (object.category === 'debris') {
+      const geomCount = 2 + Math.floor(random() * 3);
+      for (let g = 0; g < geomCount; g++) {
+        const debrisGeom = new THREE.IcosahedronGeometry(0.012 * size * (0.6 + random() * 0.8), 0);
+        const pos = debrisGeom.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const factor = 0.5 + random() * 1.0;
+          pos.setXYZ(i, pos.getX(i) * factor, pos.getY(i) * factor, pos.getZ(i) * factor);
+        }
+        debrisGeom.computeVertexNormals();
+        const mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color().setHSL(0.05 + random() * 0.1, 0.1, 0.3 + random() * 0.3),
+          metalness: 0.6 + random() * 0.4,
+          roughness: 0.2 + random() * 0.5,
+          flatShading: true,
+          envMap: envMap,
+          envMapIntensity: 1.2,
+        });
+        const piece = new THREE.Mesh(debrisGeom, mat);
+        piece.position.set(
+          (random() - 0.5) * 0.02,
+          (random() - 0.5) * 0.02,
+          (random() - 0.5) * 0.02
+        );
+        piece.rotation.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
+        piece.castShadow = true;
+        marker.add(piece);
+      }
+    } else {
+      const bodyGeom = new THREE.BoxGeometry(0.018, 0.014, 0.014);
+      const bodyMat = new THREE.MeshPhysicalMaterial({
+        color: 0xb8c0cc,
+        metalness: 0.9,
+        roughness: 0.15,
+        envMap: envMap,
+        envMapIntensity: 1.5,
+        clearcoat: 0.3,
+        clearcoatRoughness: 0.05,
+      });
+      const body = new THREE.Mesh(bodyGeom, bodyMat);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      marker.add(body);
 
-  if (object.category === 'debris') {
-    // Irregular metallic debris
-    const geometry = new THREE.IcosahedronGeometry(0.019 * size, 1);
-    const positions = geometry.attributes.position;
+      const panelGeom = new THREE.BoxGeometry(0.032, 0.0015, 0.02);
+      const panelMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0a1a3a,
+        metalness: 0.3,
+        roughness: 0.1,
+        side: THREE.DoubleSide,
+        envMap: envMap,
+        envMapIntensity: 2.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.01,
+      });
+      const leftPanel = new THREE.Mesh(panelGeom, panelMat);
+      leftPanel.position.x = -0.027;
+      leftPanel.castShadow = true;
+      marker.add(leftPanel);
 
-    for (let i = 0; i < positions.count; i++) {
-      const factor = 0.75 + 0.5 * Math.sin(i * 12.37);
-      positions.setXYZ(
-        i,
-        positions.getX(i) * factor,
-        positions.getY(i) * factor,
-        positions.getZ(i) * factor
-      );
+      const rightPanel = new THREE.Mesh(panelGeom, panelMat);
+      rightPanel.position.x = 0.027;
+      rightPanel.castShadow = true;
+      marker.add(rightPanel);
+
+      const antennaGeom = new THREE.CylinderGeometry(0.0008, 0.0008, 0.022, 6);
+      const antennaMat = new THREE.MeshStandardMaterial({
+        color: 0xd0d4d8,
+        metalness: 0.95,
+        roughness: 0.1,
+        envMap: envMap,
+        envMapIntensity: 1.5,
+      });
+      const antenna = new THREE.Mesh(antennaGeom, antennaMat);
+      antenna.position.y = 0.014;
+      antenna.castShadow = true;
+      marker.add(antenna);
+
+      const busDetailGeom = new THREE.BoxGeometry(0.01, 0.006, 0.006);
+      const busDetailMat = new THREE.MeshStandardMaterial({
+        color: 0x3a4a5a,
+        metalness: 0.8,
+        roughness: 0.3,
+        envMap: envMap,
+      });
+      const detail = new THREE.Mesh(busDetailGeom, busDetailMat);
+      detail.position.set(0, 0.008, 0.009);
+      marker.add(detail);
     }
 
-    geometry.computeVertexNormals();
+    const selectGeom = new THREE.SphereGeometry(0.03 * size, 16, 12);
+    const selectMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const selectMesh = new THREE.Mesh(selectGeom, selectMat);
+    selectMesh.userData.object = object;
+    marker.add(selectMesh);
 
-    const debris = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        color: 0x89949e,
-        metalness: 0.85,
-        roughness: 0.42,
-        flatShading: true
-      })
-    );
-
-    marker.add(debris);
-
-  } else {
-    // Satellite main body
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.018, 0.015, 0.015),
-      new THREE.MeshStandardMaterial({
-        color: 0xc4ccd3,
-        metalness: 0.85,
-        roughness: 0.28
-      })
-    );
-
-    marker.add(body);
-
-    // Solar panels
-    const panelMaterial = new THREE.MeshStandardMaterial({
-      color: 0x183e70,
-      metalness: 0.55,
-      roughness: 0.3,
-      side: THREE.DoubleSide
-    });
-
-    const panelGeometry = new THREE.BoxGeometry(
-      0.028, 0.002, 0.018
-    );
-
-    const leftPanel = new THREE.Mesh(
-      panelGeometry,
-      panelMaterial
-    );
-
-    leftPanel.position.x = -0.025;
-    marker.add(leftPanel);
-
-    const rightPanel = new THREE.Mesh(
-      panelGeometry,
-      panelMaterial
-    );
-
-    rightPanel.position.x = 0.025;
-    marker.add(rightPanel);
-
-    // Small antenna
-    const antenna = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.001, 0.001, 0.018, 8),
-      new THREE.MeshStandardMaterial({
-        color: 0xd8dce0,
-        metalness: 0.9,
-        roughness: 0.25
-      })
-    );
-
-    antenna.position.y = 0.012;
-    marker.add(antenna);
+    marker.position.set(0, 0, 0);
+    root.add(marker);
+    pickables.push(selectMesh);
+    return marker;
   }
-
-  marker.position.set(0, 0, 0);
-
-  root.add(marker);
-  pickables.push(marker);
-
-  return marker;
-}
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -265,7 +493,7 @@ export function createOrbitalScene(canvas) {
   });
   canvas.addEventListener('pointercancel', () => { pointerDown = null; });
   canvas.addEventListener('wheel', (event) => {
-    camera.position.z = THREE.MathUtils.clamp(camera.position.z + event.deltaY * 0.004, 5.2, 14);
+    camera.position.z = THREE.MathUtils.clamp(camera.position.z + event.deltaY * 0.004, 2.5, 25);
   }, { passive: true });
 
   const resizeObserver = new ResizeObserver(() => {
@@ -278,11 +506,19 @@ export function createOrbitalScene(canvas) {
   });
   resizeObserver.observe(canvas.parentElement);
 
+  let time = 0;
   function render() {
+    time += 1/60;
     root.rotation.x = rotationX;
     root.rotation.y = rotationY;
+    clouds.rotation.y += 0.00004;
+    atmosphereMaterial.uniforms.uCameraPosition.value.copy(camera.position);
+    atmosphereMaterial.uniforms.uSunDirection.value.copy(sunLight.position.clone().normalize());
+    if (earthMaterial.userData.shader) {
+      earthMaterial.userData.shader.uniforms.sunDirection.value.copy(sunLight.position.clone().normalize());
+    }
+    sunMesh.position.copy(sunLight.position.clone().normalize().multiplyScalar(85));
     renderer.render(scene, camera);
-    clouds.rotation.y += 0.00008;
   }
 
   return {
@@ -298,22 +534,28 @@ export function createOrbitalScene(canvas) {
     onSelect(callback) { onSelect = callback; },
     render,
     dispose() {
-      resizeObserver.disconnect();
-      texture.dispose();
+      dayTexture.dispose();
+      nightTexture.dispose();
       normalTexture.dispose();
-      specularTexture.dispose();
-      cloudsTexture.dispose();
-      clouds.geometry.dispose();
-      clouds.material.dispose();
+      roughnessTexture.dispose();
+      cloudTexture.dispose();
+      envMap.dispose();
+      pmremGenerator.dispose();
+      earthGeometry.dispose();
+      earthMaterial.dispose();
+      atmosphereGeometry.dispose();
+      atmosphereMaterial.dispose();
+      cloudGeometry.dispose();
+      cloudMaterial.dispose();
       starGeometry.dispose();
-      scene.traverse((object) => {
-        if (object.geometry) object.geometry.dispose();
-        if (object.material) {
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          materials.forEach((material) => material.dispose());
-        }
+      starMaterial.dispose();
+      sunGeometry.dispose();
+      sunMaterial.dispose();
+      layers.forEach((mesh) => {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
       });
       renderer.dispose();
-    }
+    },
   };
 }
