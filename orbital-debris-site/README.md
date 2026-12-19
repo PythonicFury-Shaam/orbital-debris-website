@@ -12,7 +12,7 @@ npx vercel dev
 
 Then open the local URL printed by Vercel. When served without the `/api/tle` function, the tools clearly switch to synthetic demonstration data.
 
-Three.js, satellite.js, GSAP, and Google Fonts load from CDNs, so an internet connection is required for those libraries and fonts. The homepage sequence uses 172 optimized JPEG frames extracted from the supplied 1280×720 scroll-animation video, ending on the final supplied frame.
+Three.js, satellite.js, GSAP, and Google Fonts load from CDNs, so an internet connection is required for those libraries and fonts. The homepage animation uses 196 high-quality 1280×720 JPEG frames optimized from the supplied 4K sequence. It preloads and decodes the full sequence before enabling scroll playback to avoid first-use frame stutter.
 
 ## Features
 

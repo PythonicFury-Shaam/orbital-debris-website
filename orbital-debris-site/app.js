@@ -1,29 +1,47 @@
 import * as THREE from 'three';
 
 const $ = (id) => document.getElementById(id);
-const sourceFrameStart = 22;
-const frameCount = 172;
-const initialFrameIndex = 0;
+const sourceFrameStart = 1;
+const frameCount = 196;
+const initialFrameIndex = 19;
 const frames = [];
 let loaded = 0;
 const sequenceCanvas = $('sequence');
 const sequenceCtx = sequenceCanvas.getContext('2d');
 let currentFrame = initialFrameIndex;
+let renderedFrame = initialFrameIndex;
+const decodedFrames = new Set();
 const captions = [
-  [0,'01 / A DELICATE BALANCE'],[24,'02 / THE ORBITAL NETWORK'],[51,'03 / A CROWDED FRONTIER'],[79,'04 / COMPLEXITY INCREASES'],[108,'05 / A SHARED ENVIRONMENT'],[140,'06 / THE VIEW FROM ABOVE'],[171,'07 / ORBITAL, OPEN']
+  [0,'01 / A DELICATE BALANCE'],[28,'02 / THE ORBITAL NETWORK'],[59,'03 / A CROWDED FRONTIER'],[90,'04 / COMPLEXITY INCREASES'],[122,'05 / A SHARED ENVIRONMENT'],[161,'06 / THE VIEW FROM ABOVE'],[195,'07 / ORBITAL, OPEN']
 ];
 function fitSequence(){
   const dpr=Math.min(devicePixelRatio||1,2), w=sequenceCanvas.parentElement.clientWidth,h=sequenceCanvas.parentElement.clientHeight;
   sequenceCanvas.width=Math.round(w*dpr);sequenceCanvas.height=Math.round(h*dpr);
-  drawFrame(currentFrame);
+  drawFrame(renderedFrame);
 }
 function drawFrame(index){
-  currentFrame=Math.max(0,Math.min(frameCount-1,index));
-  const img=frames[currentFrame];if(!img||!img.complete||!img.naturalWidth)return;
-  const cw=sequenceCanvas.width,ch=sequenceCanvas.height,cropTop=Math.round(img.height*.1),cropHeight=img.height-cropTop*2,scale=Math.max(cw/img.width,ch/cropHeight),w=img.width*scale,h=cropHeight*scale;
-  sequenceCtx.clearRect(0,0,cw,ch);sequenceCtx.drawImage(img,0,cropTop,img.width,cropHeight,(cw-w)/2,(ch-h)/2,w,h);
-  $('frameNo').textContent=String(currentFrame+1).padStart(2,'0');
-  $('storyCaption').textContent=[...captions].reverse().find(x=>currentFrame>=x[0])?.[1]||captions[0][1];
+  const targetFrame=Math.max(initialFrameIndex,Math.min(frameCount-1,index));
+  const lowerFrame=Math.floor(targetFrame);
+  const upperFrame=Math.min(frameCount-1,lowerFrame+1);
+  const blend=targetFrame-lowerFrame;
+  const lowerImage=frames[lowerFrame];
+  const upperImage=frames[upperFrame];
+  renderedFrame=targetFrame;
+  if(!lowerImage?.complete||!lowerImage.naturalWidth||!decodedFrames.has(lowerFrame))return;
+  currentFrame=lowerFrame;
+  const cw=sequenceCanvas.width,ch=sequenceCanvas.height,cropTop=Math.round(lowerImage.height*.1),cropHeight=lowerImage.height-cropTop*2,scale=Math.max(cw/lowerImage.width,ch/cropHeight),w=lowerImage.width*scale,h=cropHeight*scale;
+  sequenceCtx.clearRect(0,0,cw,ch);
+  sequenceCtx.imageSmoothingEnabled=true;
+  sequenceCtx.imageSmoothingQuality='high';
+  sequenceCtx.globalAlpha=1;
+  sequenceCtx.drawImage(lowerImage,0,cropTop,lowerImage.width,cropHeight,(cw-w)/2,(ch-h)/2,w,h);
+  if(blend>0&&upperImage?.complete&&upperImage.naturalWidth&&decodedFrames.has(upperFrame)){
+    sequenceCtx.globalAlpha=blend;
+    sequenceCtx.drawImage(upperImage,0,cropTop,upperImage.width,cropHeight,(cw-w)/2,(ch-h)/2,w,h);
+  }
+  sequenceCtx.globalAlpha=1;
+  $('frameNo').textContent=String(lowerFrame+1).padStart(2,'0');
+  $('storyCaption').textContent=[...captions].reverse().find(x=>targetFrame>=x[0])?.[1]||captions[0][1];
 }
 const storyBeats=[...document.querySelectorAll('.story-beat')];
 const journeyLinks=[...document.querySelectorAll('.journey-link')];
@@ -42,9 +60,11 @@ const frameLoads=[];
 for(let i=0;i<frameCount;i++){
   const sourceFrame=sourceFrameStart+i;
   const im=new Image();
+  im.decoding='async';
+  im.loading='eager';
   frames[i]=im;
   frameLoads.push(new Promise(resolve=>{
-    const updateProgress=()=>{$('loadbar').style.width=(loaded/frameCount*100)+'%'};
+    const updateProgress=()=>{$('loadbar').style.width=(loaded/frameCount*50)+'%'};
     im.onload=()=>{loaded++;updateProgress();resolve()};
     im.onerror=()=>{loaded++;failedFrames.push(sourceFrame);updateProgress();resolve()};
   }));
@@ -56,9 +76,24 @@ if(failedFrames.length){
   $('loadingMessage').textContent=`ANIMATION FAILED TO LOAD FRAME ${String(failedFrames[0]).padStart(3,'0')}`;
   throw new Error(`Unable to load homepage animation frames: ${failedList}`);
 }
+$('loadingMessage').textContent='PREPARING ANIMATION FRAMES';
+const decodeBatchSize=8;
+for(let start=0;start<frameCount;start+=decodeBatchSize){
+  const end=Math.min(start+decodeBatchSize,frameCount);
+  try{
+    await Promise.all(frames.slice(start,end).map(async(image,offset)=>{
+      await image.decode();
+      decodedFrames.add(start+offset);
+    }));
+  }catch(error){
+    $('loadingMessage').textContent='ANIMATION FRAME PREPARATION FAILED';
+    throw error;
+  }
+  $('loadbar').style.width=`${50+(end/frameCount)*50}%`;
+}
 fitSequence();addEventListener('resize',fitSequence);new ResizeObserver(fitSequence).observe(sequenceCanvas.parentElement);
 window.scrollTo(0,0);drawFrame(initialFrameIndex);updateJourney(0);
-if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(Math.round(frame));updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-$('.story').offsetTop)/(innerHeight*3)));drawFrame(Math.round(initialFrameIndex+p*(frameCount-1-initialFrameIndex)));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
+if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(frame);updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-$('.story').offsetTop)/(innerHeight*3)));drawFrame(initialFrameIndex+p*(frameCount-1-initialFrameIndex));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
 document.querySelectorAll('[data-chapter-target]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const dialog=$(link.dataset.chapterTarget);if(!dialog)return;const openDialog=link.closest('dialog');if(openDialog)openDialog.close();dialog.showModal();document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');requestAnimationFrame(resizeSim)}));
 document.querySelectorAll('.dialog-close').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
 document.querySelectorAll('.chapter-dialog').forEach(dialog=>dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()}));

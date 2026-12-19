@@ -72,7 +72,6 @@ export function createOrbitalScene(canvas) {
   );
 
   root.add(clouds);
-  root.add(earth);
   root.add(new THREE.Mesh(
     new THREE.SphereGeometry(earthRadius * 1.045, 64, 64),
     new THREE.MeshBasicMaterial({ color: 0x58bee8, transparent: true, opacity: 0.12, side: THREE.BackSide })
@@ -298,13 +297,23 @@ export function createOrbitalScene(canvas) {
     addMarker,
     onSelect(callback) { onSelect = callback; },
     render,
-    texture.dispose();
+    dispose() {
+      resizeObserver.disconnect();
+      texture.dispose();
       normalTexture.dispose();
       specularTexture.dispose();
       cloudsTexture.dispose();
       clouds.geometry.dispose();
       clouds.material.dispose();
       starGeometry.dispose();
+      scene.traverse((object) => {
+        if (object.geometry) object.geometry.dispose();
+        if (object.material) {
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((material) => material.dispose());
+        }
+      });
+      renderer.dispose();
     }
   };
 }
