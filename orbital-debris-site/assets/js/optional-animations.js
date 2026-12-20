@@ -9,6 +9,7 @@ function loadOptionalScript(src) {
   });
 }
 
-void loadOptionalScript('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js')
+// app.js awaits this (with a timeout) so the first visit picks the GSAP path instead of racing the CDN.
+window.orbitalAnimationsReady = loadOptionalScript('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js')
   .then(() => loadOptionalScript('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js'))
   .catch((error) => console.warn(`${error.message}; native cinematic scrolling remains available.`));

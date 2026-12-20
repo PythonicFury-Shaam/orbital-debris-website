@@ -77,9 +77,12 @@ function updateJourney(progress){
   $('scrollProgress').style.width=(progress*100)+'%';
 }
 const startupFrameCount=Math.min(1,frameCount);
-const startupFrame=await Promise.race([
-  loadFrame(initialFrameIndex),
-  new Promise(resolve=>setTimeout(()=>resolve(null),4000))
+const hideLoading=()=>$('loading').classList.add('done');
+setTimeout(hideLoading,8000);
+const waitAtMost=(promise,ms)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(null),ms))]);
+const [startupFrame]=await Promise.all([
+  waitAtMost(loadFrame(initialFrameIndex),4000),
+  waitAtMost((window.orbitalAnimationsReady||Promise.resolve()).catch(()=>null),3000)
 ]);
 if(!startupFrame&&!failedFrames.has(initialFrameIndex))$('sequenceStatus').textContent='CINEMATIC FRAME IS STILL LOADING';
 async function preloadRemainingFrames(){
@@ -92,7 +95,7 @@ async function preloadRemainingFrames(){
 fitSequence();addEventListener('resize',fitSequence);new ResizeObserver(fitSequence).observe(sequenceCanvas.parentElement);
 void preloadRemainingFrames();
 window.scrollTo(0,0);drawFrame(initialFrameIndex);updateJourney(0);
-if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(Math.round(frame));updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-$('.story').offsetTop)/(innerHeight*3)));drawFrame(Math.round(initialFrameIndex+p*(frameCount-1-initialFrameIndex)));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
+if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(Math.round(frame));updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-document.querySelector('.story').offsetTop)/(innerHeight*3)));drawFrame(Math.round(initialFrameIndex+p*(frameCount-1-initialFrameIndex)));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
 const simulationDialog=$('simulation');
 let simulationControllerPromise=null;
 async function openIllustrativeSimulation(){
@@ -122,7 +125,7 @@ const simWrap=canvas.parentElement;
 const initialWidth=simWrap.clientWidth||1,initialHeight=simWrap.clientHeight||1;
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(initialWidth,initialHeight,false);renderer.outputColorSpace=THREE.SRGBColorSpace;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x030811);
-const camera=new THREE.PerspectiveCamera(43,initialWidth/initialHeight,.1,100);camera.position.set(0,2.2,8.5);
+const camera=new THREE.PerspectiveCamera(43,initialWidth/initialHeight,.1,100);camera.position.set(0,2.2,8.5);camera.lookAt(0,0,0);
 scene.add(new THREE.AmbientLight(0x8ca9c8,1.1));const sun=new THREE.DirectionalLight(0xffffff,2.7);sun.position.set(-4,3,5);scene.add(sun);
 const root=new THREE.Group();scene.add(root);
 const earthGeo=new THREE.SphereGeometry(1.72,72,72);
@@ -135,6 +138,7 @@ ctx.fillStyle='#78927e';ctx.globalAlpha=.82;
 const land=[[[110,100],[170,58],[250,78],[280,135],[235,178],[195,235],[140,204],[105,150]],[[270,250],[330,280],[348,360],[315,450],[275,390],[260,315]],[[450,100],[510,68],[565,88],[610,130],[590,178],[540,165],[510,220],[470,185]],[[570,235],[630,218],[675,260],[660,330],[615,390],[580,330]],[[700,95],[780,65],[870,110],[850,165],[780,180],[730,145]],[[820,280],[890,260],[940,305],[915,365],[850,350]]];
 land.forEach(poly=>{ctx.beginPath();poly.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.fill()});ctx.globalAlpha=1;
 const earthTex=new THREE.CanvasTexture(texCanvas);earthTex.colorSpace=THREE.SRGBColorSpace;earth.material.map=earthTex;earth.material.color.set(0xffffff);
+new THREE.TextureLoader().load('/assets/textures/earth-blue-marble.jpg',texture=>{texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=renderer.capabilities.getMaxAnisotropy();earth.material.map=texture;earth.material.needsUpdate=true;earthTex.dispose()});
 const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(1.79,64,64),new THREE.MeshBasicMaterial({color:0x5abce5,transparent:true,opacity:.13,side:THREE.BackSide}));root.add(atmosphere);
 // star field
 const starPos=[];for(let i=0;i<1400;i++){const v=new THREE.Vector3((Math.random()-.5)*35,(Math.random()-.5)*22,(Math.random()-.5)*35);if(v.length()<5)v.multiplyScalar(2);starPos.push(v.x,v.y,v.z)}const starsGeo=new THREE.BufferGeometry();starsGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPos,3));scene.add(new THREE.Points(starsGeo,new THREE.PointsMaterial({color:0x9eb9d1,size:.025,transparent:true,opacity:.7})));
@@ -178,4 +182,4 @@ return {resize:resizeSim,start:startAnimation};
 window.scrollTo(0,0);
 if(window.ScrollTrigger)ScrollTrigger.refresh();
 document.documentElement.style.scrollBehavior='';
-setTimeout(()=>$('loading').classList.add('done'),350);
+setTimeout(hideLoading,350);

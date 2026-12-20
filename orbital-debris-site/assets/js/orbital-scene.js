@@ -18,6 +18,7 @@ export function createOrbitalScene(canvas) {
   scene.background = new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(42, width / height, 0.01, 200);
   camera.position.set(0, 2.4, 8.6);
+  camera.lookAt(0, 0, 0);
   camera.layers.enableAll();
   const initialCameraPosition = camera.position.clone();
 
@@ -466,6 +467,7 @@ export function createOrbitalScene(canvas) {
     rotationX = 0;
     rotationY = 0;
     camera.position.copy(initialCameraPosition);
+    camera.lookAt(0, 0, 0);
   }
 
   function render(date = new Date()) {
