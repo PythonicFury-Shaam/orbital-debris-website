@@ -158,6 +158,227 @@ function runFragmentation() {
     `${created} of ${count} synthetic fragments propagated for 20 min after idealised Δv impulses of ${impulse.toFixed(2)} km/s. No impact physics or collision probability is modelled.`;
 }
 
+function makeSustainabilityPopulation(scale) {
+  const count = Math.round(24 * scale);
+  const random = pseudoRandom(4312026);
+  const population = Array.from({ length: count }, (_, index) => {
+    const band = index % 12;
+    const altitudeKm = band < 9
+      ? 450 + random() * 1350
+      : band < 11
+        ? 8000 + random() * 22000
+        : 35786 + random() * 500;
+    const eccentricity = band < 9
+      ? 0.001 + random() * 0.01
+      : band < 11
+        ? 0.001 + random() * 0.02
+        : 0.0001 + random() * 0.002;
+    return {
+      id: `SYN-DEBRIS-${String(index + 1).padStart(3, '0')}`,
+      kind: 'kepler',
+      epoch,
+      elements: {
+        a: EARTH_RADIUS_KM + altitudeKm,
+        e: eccentricity,
+        i: random() * 120 * DEG,
+        raan: random() * Math.PI * 2,
+        argp: random() * Math.PI * 2,
+        meanAnomaly: random() * Math.PI * 2
+      }
+    };
+  });
+  if (population.length > 1) {
+    population[1].elements = {
+      ...population[0].elements,
+      meanAnomaly: (population[0].elements.meanAnomaly + 0.0001) % (Math.PI * 2)
+    };
+  }
+  return population;
+}
+
+function isValidScenarioOrbit(elements) {
+  return Number.isFinite(elements.a) && Number.isFinite(elements.e) &&
+    elements.e >= 0 && elements.e < 1 &&
+    elements.a * (1 - elements.e) > EARTH_RADIUS_KM;
+}
+
+function applySustainabilityScenario(population, scenario) {
+  const objects = population.map((object) => ({
+    ...object,
+    elements: { ...object.elements }
+  }));
+  if (scenario === 'removal') {
+    const remaining = objects.filter((_, index) => index % 4 !== 0);
+    return {
+      objects: remaining,
+      description: `Removed ${objects.length - remaining.length} of ${objects.length} synthetic objects (25% by deterministic ID selection).`
+    };
+  }
+  if (scenario === 'avoidance' || scenario === 'disposal') {
+    const target = objects.find((object) => object.elements.a - EARTH_RADIUS_KM < 2000);
+    const initialState = target && propagateKepler(target.elements, epoch, epoch);
+    if (!target || !initialState) throw new Error('The selected synthetic target could not be propagated.');
+
+    const position = initialState.position;
+    const velocity = initialState.velocity;
+    const radius = Math.hypot(position.x, position.y, position.z);
+    const angularMomentum = {
+      x: position.y * velocity.z - position.z * velocity.y,
+      y: position.z * velocity.x - position.x * velocity.z,
+      z: position.x * velocity.y - position.y * velocity.x
+    };
+    const angularMomentumMagnitude = Math.hypot(angularMomentum.x, angularMomentum.y, angularMomentum.z);
+    if (!angularMomentumMagnitude || !radius) throw new Error('The selected synthetic target has an invalid state vector.');
+
+    let modifiedVelocity;
+    if (scenario === 'avoidance') {
+      const maneuverKmS = 0.01;
+      modifiedVelocity = {
+        x: velocity.x + angularMomentum.x / angularMomentumMagnitude * maneuverKmS,
+        y: velocity.y + angularMomentum.y / angularMomentumMagnitude * maneuverKmS,
+        z: velocity.z + angularMomentum.z / angularMomentumMagnitude * maneuverKmS
+      };
+    } else {
+      const perigeeRadius = EARTH_RADIUS_KM + 300;
+      if (radius <= perigeeRadius) throw new Error('The disposal target is already below the selected 300 km perigee.');
+      const semiMajorAxis = (radius + perigeeRadius) / 2;
+      const apogeeSpeed = Math.sqrt(EARTH_MU_KM3_S2 * (2 / radius - 1 / semiMajorAxis));
+      const angularMomentumUnit = {
+        x: angularMomentum.x / angularMomentumMagnitude,
+        y: angularMomentum.y / angularMomentumMagnitude,
+        z: angularMomentum.z / angularMomentumMagnitude
+      };
+      const radialUnit = { x: position.x / radius, y: position.y / radius, z: position.z / radius };
+      const alongTrack = {
+        x: angularMomentumUnit.y * radialUnit.z - angularMomentumUnit.z * radialUnit.y,
+        y: angularMomentumUnit.z * radialUnit.x - angularMomentumUnit.x * radialUnit.z,
+        z: angularMomentumUnit.x * radialUnit.y - angularMomentumUnit.y * radialUnit.x
+      };
+      modifiedVelocity = {
+        x: alongTrack.x * apogeeSpeed,
+        y: alongTrack.y * apogeeSpeed,
+        z: alongTrack.z * apogeeSpeed
+      };
+    }
+
+    const modifiedElements = stateToElements({ position, velocity: modifiedVelocity });
+    if (!isValidScenarioOrbit(modifiedElements)) throw new Error('The scenario maneuver produced an invalid bound orbit.');
+    target.elements = modifiedElements;
+    const deltaV = Math.hypot(
+      modifiedVelocity.x - velocity.x,
+      modifiedVelocity.y - velocity.y,
+      modifiedVelocity.z - velocity.z
+    );
+    return {
+      objects,
+      description: scenario === 'avoidance'
+        ? `Applied an unoptimized ${(deltaV * 1000).toFixed(1)} m/s cross-track impulse to ${target.id}; this does not guarantee reduced encounter risk.`
+        : `Applied a ${(deltaV * 1000).toFixed(1)} m/s impulsive transfer to ${target.id}, setting a 300 km perigee; decay and re-entry are not modelled.`
+    };
+  }
+  return { objects, description: 'No intervention; the same synthetic population is propagated in both cases.' };
+}
+
+function summarizeSustainabilityPopulation(objects) {
+  const summary = { total: objects.length, meanAltitudeKm: 0, leo: 0, meo: 0, geo: 0 };
+  objects.forEach((object) => {
+    const altitudeKm = object.elements.a - EARTH_RADIUS_KM;
+    summary.meanAltitudeKm += altitudeKm;
+    if (altitudeKm < 2000) summary.leo += 1;
+    else if (altitudeKm < 35786) summary.meo += 1;
+    else summary.geo += 1;
+  });
+  if (summary.total) summary.meanAltitudeKm /= summary.total;
+  return summary;
+}
+
+function screenSustainabilityPopulation(objects) {
+  const divisions = 24;
+  const stepSeconds = 300;
+  const samples = objects.map((object) => Array.from({ length: divisions + 1 }, (_, index) => {
+    const maneuverLeadSeconds = 30 * 60;
+    const date = new Date(epoch.getTime() + (maneuverLeadSeconds + index * stepSeconds) * 1000);
+    return propagateKepler(object.elements, date, epoch)?.position || null;
+  }));
+  let closePairs = 0;
+  let minimumSeparationKm = Infinity;
+
+  for (let left = 0; left < samples.length; left += 1) {
+    for (let right = left + 1; right < samples.length; right += 1) {
+      let pairMinimumKm = Infinity;
+      for (let index = 0; index <= divisions; index += 1) {
+        const a = samples[left][index];
+        const b = samples[right][index];
+        if (!a || !b) continue;
+        const separationKm = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        pairMinimumKm = Math.min(pairMinimumKm, separationKm);
+      }
+      if (pairMinimumKm < 10) closePairs += 1;
+      minimumSeparationKm = Math.min(minimumSeparationKm, pairMinimumKm);
+    }
+  }
+  return { closePairs, minimumSeparationKm };
+}
+
+function renderSustainabilityComparison(baselineObjects, scenarioObjects) {
+  const baselinePopulation = summarizeSustainabilityPopulation(baselineObjects);
+  const scenarioPopulation = summarizeSustainabilityPopulation(scenarioObjects);
+  const baselineScreen = screenSustainabilityPopulation(baselineObjects);
+  const scenarioScreen = screenSustainabilityPopulation(scenarioObjects);
+  const rows = [
+    ['Synthetic object count', baselinePopulation.total, scenarioPopulation.total],
+    ['LEO · a − R < 2,000 km', baselinePopulation.leo, scenarioPopulation.leo],
+    ['MEO · 2,000–35,786 km', baselinePopulation.meo, scenarioPopulation.meo],
+    ['GEO+ · a − R ≥ 35,786 km', baselinePopulation.geo, scenarioPopulation.geo],
+    ['Mean semi-major-axis altitude', `${baselinePopulation.meanAltitudeKm.toFixed(1)} km`, `${scenarioPopulation.meanAltitudeKm.toFixed(1)} km`],
+    ['Sampled pair windows < 10 km', baselineScreen.closePairs, scenarioScreen.closePairs],
+    [
+      'Minimum sampled separation',
+      Number.isFinite(baselineScreen.minimumSeparationKm) ? `${baselineScreen.minimumSeparationKm.toFixed(1)} km` : '—',
+      Number.isFinite(scenarioScreen.minimumSeparationKm) ? `${scenarioScreen.minimumSeparationKm.toFixed(1)} km` : '—'
+    ]
+  ];
+  const tableBody = $('sustainabilityRows');
+  tableBody.replaceChildren();
+  rows.forEach(([label, baseline, scenario]) => {
+    const row = document.createElement('tr');
+    const heading = document.createElement('th');
+    heading.scope = 'row';
+    heading.textContent = label;
+    row.append(heading);
+    [baseline, scenario].forEach((value) => {
+      const cell = document.createElement('td');
+      cell.textContent = String(value);
+      row.append(cell);
+    });
+    tableBody.append(row);
+  });
+}
+
+async function runSustainabilityComparison() {
+  const button = $('compareSustainability');
+  const status = $('sustainabilityStatus');
+  button.disabled = true;
+  status.classList.remove('analysis-message', 'error');
+  status.textContent = 'Propagating the synthetic population across a two-hour window after the 30-minute maneuver lead…';
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  try {
+    const scale = Number($('populationScale').value);
+    const baseline = makeSustainabilityPopulation(scale);
+    const scenario = applySustainabilityScenario(baseline, $('sustainabilityScenario').value);
+    renderSustainabilityComparison(baseline, scenario.objects);
+    $('sustainabilityAssumptions').textContent = scenario.description;
+    status.textContent = `Compared ${baseline.length} deterministic synthetic objects at ${scale.toFixed(2)}× population scale; epoch ${epoch.toISOString()} UTC.`;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown scenario calculation error.';
+    status.textContent = `Scenario comparison failed: ${message}`;
+    status.classList.add('error');
+    console.error('Sustainability scenario comparison failed:', error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function resetLab() {
   $('altitude').value = '550';
   $('inclination').value = '51.6';
@@ -186,9 +407,15 @@ $('fragmentCount').addEventListener('input', () => { $('fragmentCountValue').tex
 $('fragmentImpulse').addEventListener('input', () => { $('fragmentImpulseValue').textContent = `${Number($('fragmentImpulse').value).toFixed(2)} km/s`; });
 $('runFragmentation').addEventListener('click', runFragmentation);
 $('resetLab').addEventListener('click', resetLab);
+$('populationScale').addEventListener('input', () => {
+  const scale = Number($('populationScale').value);
+  $('populationScaleValue').textContent = `${scale.toFixed(2)}× · ${Math.round(24 * scale)} objects`;
+});
+$('compareSustainability').addEventListener('click', runSustainabilityComparison);
 
 makeReferenceOrbit();
 refreshModifiedOrbit();
+requestAnimationFrame(runSustainabilityComparison);
 const animate = () => {
   scene.render();
   animationHandle = requestAnimationFrame(animate);

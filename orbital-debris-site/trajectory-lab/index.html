@@ -58,6 +58,37 @@
         </section>
       </aside>
     </section>
+    <section class="sustainability-explorer" aria-labelledby="sustainabilityTitle">
+      <div class="sustainability-heading">
+        <p class="eyebrow">ORBITAL SUSTAINABILITY / EDUCATIONAL SCENARIOS</p>
+        <h2 id="sustainabilityTitle">Compare possible <em>interventions.</em></h2>
+        <p>Change a synthetic debris-population assumption and compare a two-hour orbital snapshot with a hypothetical intervention.</p>
+      </div>
+      <div class="sustainability-controls">
+        <label class="field-label" for="sustainabilityScenario">HYPOTHETICAL SCENARIO</label>
+        <select id="sustainabilityScenario" class="select-control">
+          <option value="baseline">Baseline · no intervention</option>
+          <option value="avoidance">Unoptimized 10 m/s cross-track maneuver</option>
+          <option value="disposal">End-of-life transfer · 300 km perigee</option>
+          <option value="removal">Debris removal · 25% of synthetic objects</option>
+        </select>
+        <label class="field-label" for="populationScale">SYNTHETIC POPULATION ASSUMPTION <output id="populationScaleValue">1.00× · 24 objects</output></label>
+        <input id="populationScale" class="range-control" type="range" min="0.5" max="2" step="0.25" value="1">
+        <button id="compareSustainability" class="primary-button full-button" type="button">COMPARE SCENARIOS <span>↗</span></button>
+        <p id="sustainabilityStatus" class="field-note" role="status">Preparing a deterministic synthetic population.</p>
+      </div>
+      <div class="sustainability-results">
+        <div class="sustainability-results-heading"><h3>Baseline vs selected scenario</h3><span>SYNTHETIC · TWO-BODY MODEL</span></div>
+        <div class="sustainability-table-wrap">
+          <table class="sustainability-table">
+            <thead><tr><th scope="col">MEASURE</th><th scope="col">BASELINE</th><th scope="col">SCENARIO</th></tr></thead>
+            <tbody id="sustainabilityRows"></tbody>
+          </table>
+        </div>
+        <p id="sustainabilityAssumptions" class="field-note">No intervention selected.</p>
+      </div>
+      <p class="sustainability-limit">This deterministic synthetic test population deliberately includes one near-co-orbital pair so intervention effects can be compared; it is not a population forecast. The 24-step pair screen covers two hours after a 30-minute maneuver lead and can miss short encounters. It is not a collision-probability calculation or an operational traffic-management tool. Atmospheric drag, perturbations, covariance, maneuver optimization, capture dynamics and re-entry are not modelled.</p>
+    </section>
     <section class="science-explainer"><div><p class="eyebrow">MODEL LIMITS</p><h2>Explore the physics.<br>Respect the <em>assumptions.</em></h2></div><p>The modified orbit and the impulse scenario use Newtonian two-body mechanics with Earth’s standard gravitational parameter. The experiment applies synthetic velocity changes to a parent state; it does not model impact geometry, material strength, fragment mass, atmospheric drag, third-body forces, operational maneuvers or collision probability. It is not a prediction of a real event.</p></section>
   </main>
   <script type="module" src="/assets/js/trajectory-lab.js"></script>

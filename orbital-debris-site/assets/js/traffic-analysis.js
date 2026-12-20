@@ -42,8 +42,8 @@ document.querySelectorAll('.module-topbar nav a').forEach((link) => {
 
 function setDataState(catalog) {
   if (catalog.source === 'live') {
-    $('dataStatus').textContent = `LIVE CELESTRAK · ${catalog.objects.length} STATION TLES · ${catalog.fetchedAt.toISOString().slice(0, 16)}Z${catalog.warning ? ' · STALE TLE' : ''}`;
-    if (catalog.warning) $('dataStatus').title = catalog.warning;
+    $('dataStatus').textContent = `LIVE CELESTRAK ${catalog.format} · ${catalog.objects.length} STATION OBJECTS · FETCHED ${catalog.fetchedAt.toISOString().slice(0, 16)}Z${catalog.warning ? ' · FEED WARNING' : ''}`;
+    $('dataStatus').title = catalog.warning || '';
   } else {
     $('dataBadge').classList.add('demo');
     $('dataStatus').textContent = 'DEMONSTRATION DATA · LIVE FEED UNAVAILABLE';
@@ -72,7 +72,7 @@ function selectedObjects() {
 }
 
 function tracksAreIndistinguishable(objectA, objectB, start) {
-  if (objectA.kind !== 'tle' || objectB.kind !== 'tle') return false;
+  if (objectA.kind !== 'sgp4' || objectB.kind !== 'sgp4') return false;
 
   return [start, new Date(start.getTime() + 3600 * 1000)].every((date) => {
     const stateA = propagateObject(objectA, date);
@@ -89,7 +89,7 @@ function tracksAreIndistinguishable(objectA, objectB, start) {
 }
 
 function tracksMayBeCoLocated(objectA, objectB, start) {
-  if (objectA.kind !== 'tle' || objectB.kind !== 'tle') return false;
+  if (objectA.kind !== 'sgp4' || objectB.kind !== 'sgp4') return false;
   return [start, new Date(start.getTime() + 3600 * 1000)].every((date) => {
     const stateA = propagateObject(objectA, date);
     const stateB = propagateObject(objectB, date);
@@ -250,7 +250,7 @@ function calculate() {
   }
   if (tracksAreIndistinguishable(objectA, objectB, start)) {
     clearAnalysisReadouts();
-    $('analysisMessage').textContent = 'These TLE records produce indistinguishable propagated tracks. Choose two objects with distinct orbital elements; this pair cannot provide a meaningful separation analysis.';
+    $('analysisMessage').textContent = 'These SGP4 records produce indistinguishable propagated tracks. Choose two objects with distinct orbital elements; this pair cannot provide a meaningful separation analysis.';
     $('analysisMessage').classList.add('error');
     return;
   }
@@ -270,14 +270,14 @@ function calculate() {
       $('minimumSeparation').textContent = formatKm(closest.separationKm);
       $('closestTime').textContent = `${closest.date.toISOString().replace('T', ' ').slice(0, 19)} UTC · within selected window`;
       $('relativeSpeed').textContent = formatKmS(closest.relativeVelocityKmS);
-      $('propagationModel').textContent = objectA.kind === 'tle' && objectB.kind === 'tle' ? 'SGP4 / TLE' : 'TWO-BODY DEMO';
+      $('propagationModel').textContent = objectA.kind === 'sgp4' && objectB.kind === 'sgp4' ? 'SGP4 / GP ELEMENTS' : 'TWO-BODY DEMO';
       $('sampleSummary').textContent = `${analysis.series.length} propagated samples · refined local minimum`;
       $('sampleIndex').max = String(analysis.series.length - 1);
       $('sampleIndex').value = '0';
       $('sampleIndex').disabled = analysis.series.length < 2;
       const mayBeCoLocated = closest.separationKm < 1 && closest.relativeVelocityKmS < 0.01;
       $('analysisMessage').textContent = mayBeCoLocated
-        ? `These TLEs show a separation below 1 km with very low relative speed; they may represent co-orbital or connected station components. This is not a collision alert or probability.`
+        ? `These GP records show a separation below 1 km with very low relative speed; they may represent co-orbital or connected station components. This is not a collision alert or probability.`
         : `Analysis complete for ${objectA.name} and ${objectB.name}. These are propagated positions, not a collision forecast.`;
       $('analysisMessage').classList.toggle('caution', mayBeCoLocated);
       $('hypotheticalCollision').disabled = false;

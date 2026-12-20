@@ -3,6 +3,7 @@ import * as satellite from 'satellite.js';
 export const EARTH_RADIUS_KM = 6378.137;
 export const EARTH_MU_KM3_S2 = 398600.4418;
 export const DEG = Math.PI / 180;
+const OMM_URL = '/api/omm';
 const TLE_URL = '/api/tle';
 const JULIAN_UNIX_EPOCH = 2440587.5;
 const DAY_SECONDS = 86400;
@@ -64,17 +65,61 @@ export function parseTle(text) {
       objects.push({
         id: line1.slice(2, 7).trim(),
         name,
-        kind: 'tle',
-        source: 'CelesTrak',
+        kind: 'sgp4',
+        source: 'CelesTrak GP TLE fallback',
+        objectType: 'Unknown object type',
         epoch: parseTleEpoch(line1),
         line1,
         line2,
-        satrec
+        satrec,
+        meanElements: {
+          meanMotionRevPerDay: satrec.no * 1440 / (2 * Math.PI),
+          eccentricity: satrec.ecco,
+          inclinationDeg: satrec.inclo / DEG,
+          raanDeg: satrec.nodeo / DEG,
+          argPericenterDeg: satrec.argpo / DEG,
+          meanAnomalyDeg: satrec.mo / DEG
+        }
       });
     }
     index += 3;
   }
   return objects;
+}
+
+export function parseOmm(records) {
+  if (!Array.isArray(records)) throw new Error('The CelesTrak OMM response was not a JSON array.');
+  return records.flatMap((record) => {
+    if (!record || typeof record !== 'object') return [];
+    if (String(record.TIME_SYSTEM ?? 'UTC').toUpperCase() !== 'UTC') return [];
+    const epochText = String(record.EPOCH ?? '');
+    const isUtcWithoutZone = !/(?:Z|[+-]\d{2}:\d{2})$/i.test(epochText);
+    const epoch = new Date(isUtcWithoutZone ? `${epochText}Z` : epochText);
+    if (!Number.isFinite(epoch.getTime())) return [];
+    const id = String(record.NORAD_CAT_ID ?? record.OBJECT_ID ?? '').trim();
+    if (!id) return [];
+    const meanElements = {
+      meanMotionRevPerDay: Number(record.MEAN_MOTION),
+      eccentricity: Number(record.ECCENTRICITY),
+      inclinationDeg: Number(record.INCLINATION),
+      raanDeg: Number(record.RA_OF_ASC_NODE),
+      argPericenterDeg: Number(record.ARG_OF_PERICENTER),
+      meanAnomalyDeg: Number(record.MEAN_ANOMALY)
+    };
+    if (Object.values(meanElements).some((value) => !Number.isFinite(value))) return [];
+    const satrec = satellite.json2satrec({ ...record, TIME_SYSTEM: 'UTC', EPOCH: epoch.toISOString() });
+    if (!satrec || satrec.error !== 0) return [];
+    return [{
+      id,
+      name: String(record.OBJECT_NAME ?? record.OBJECT_ID ?? 'Unnamed tracked object'),
+      kind: 'sgp4',
+      source: 'CelesTrak GP OMM JSON',
+      objectType: String(record.OBJECT_TYPE ?? 'Tracked object'),
+      epoch,
+      satrec,
+      meanElements
+    }];
+  });
 }
 
 export function makeDemoCatalog(epoch = new Date()) {
@@ -103,29 +148,49 @@ export function makeDemoCatalog(epoch = new Date()) {
 
 export async function loadCatalog() {
   try {
-    const response = await fetch(TLE_URL, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
-    if (!response.ok) throw new Error(`CelesTrak returned HTTP ${response.status}`);
-    const objects = parseTle(await response.text());
-    if (objects.length < 2) throw new Error('The CelesTrak TLE response contained fewer than two valid objects.');
+    let response;
+    let objects;
+    let format = 'OMM JSON';
+    let fallbackWarning = '';
+    try {
+      response = await fetch(OMM_URL, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error(`OMM endpoint returned HTTP ${response.status}`);
+      objects = parseOmm(await response.json());
+      if (objects.length < 2) throw new Error('The CelesTrak OMM response contained fewer than two valid objects.');
+    } catch (ommError) {
+      const ommMessage = ommError instanceof Error ? ommError.message : 'Unknown OMM feed error';
+      try {
+        response = await fetch(TLE_URL, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+        if (!response.ok) throw new Error(`TLE endpoint returned HTTP ${response.status}`);
+        objects = parseTle(await response.text());
+        if (objects.length < 2) throw new Error('The CelesTrak TLE response contained fewer than two valid objects.');
+        format = 'TLE fallback';
+        fallbackWarning = `OMM JSON is unavailable (${ommMessage}); using the live TLE fallback.`;
+      } catch (tleError) {
+        const tleMessage = tleError instanceof Error ? tleError.message : 'Unknown TLE feed error';
+        throw new Error(`OMM JSON failed (${ommMessage}); TLE fallback failed (${tleMessage}).`);
+      }
+    }
     const sourceTimestamp = response.headers.get('x-orbital-source-fetched-at');
     const parsedTimestamp = sourceTimestamp ? new Date(sourceTimestamp) : new Date();
     const fetchedAt = Number.isFinite(parsedTimestamp.getTime()) ? parsedTimestamp : new Date();
     const staleCount = objects.filter((object) =>
       object.epoch && fetchedAt.getTime() - object.epoch.getTime() > 14 * DAY_SECONDS * 1000
     ).length;
+    const warnings = [fallbackWarning];
+    if (staleCount) warnings.push(`${staleCount} GP records are more than 14 days past epoch; treat their propagated positions cautiously.`);
     return {
       objects,
       source: 'live',
+      format,
       fetchedAt,
-      warning: staleCount
-        ? `${staleCount} TLE records are more than 14 days past epoch; treat their propagated positions cautiously.`
-        : ''
+      warning: warnings.filter(Boolean).join(' ')
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown feed error';
     return {
       ...makeDemoCatalog(),
-      warning: `Live CelesTrak data is unavailable (${message}). Showing synthetic demonstration orbits; these are not live satellite data.`
+      warning: `Live CelesTrak OMM and TLE data are unavailable (${message}). Showing synthetic demonstration orbits; these are not live satellite data.`
     };
   }
 }

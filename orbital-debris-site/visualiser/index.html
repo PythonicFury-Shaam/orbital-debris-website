@@ -28,9 +28,9 @@
     <section class="module-layout visualiser-layout">
       <div class="scene-panel">
         <canvas id="visualiserCanvas" aria-label="Interactive Earth-centred orbital visualisation"></canvas>
-        <div class="scene-hud hud-top"><span>INERTIAL VIEW · TLE FRAME TEME</span><span id="sceneClock">—</span></div>
+        <div class="scene-hud hud-top"><span>INERTIAL APPROXIMATION · TEME / GMST</span><span id="sceneClock">—</span></div>
         <div class="scene-hud hud-bottom"><span>DRAG TO ROTATE · SCROLL TO ZOOM</span><span>POSITIONS: SGP4 / TWO-BODY</span></div>
-        <div class="scene-legend"><span><i class="legend-dot live-dot-color"></i> CelesTrak TLE</span><span><i class="legend-dot inactive-dot-color"></i> Demonstration object</span><span><i class="legend-dot debris-dot-color"></i> Synthetic fragment</span></div>
+        <div class="scene-legend"><span><i class="legend-dot live-dot-color"></i> CelesTrak GP · SGP4</span><span><i class="legend-dot inactive-dot-color"></i> Demonstration object</span><span><i class="legend-dot debris-dot-color"></i> Synthetic fragment</span></div>
       </div>
       <aside class="module-sidebar">
         <section class="control-card">
@@ -43,7 +43,7 @@
         </section>
         <section class="control-card">
           <div class="card-heading"><h2>Object visibility</h2><span class="small-status">SCENE LAYERS</span></div>
-          <label class="check-row"><span>Operational · CelesTrak</span><input id="showActive" type="checkbox" checked><i></i></label>
+          <label class="check-row"><span>Live catalog objects</span><input id="showActive" type="checkbox" checked><i></i></label>
           <label class="check-row"><span>Inactive · demonstration</span><input id="showInactive" type="checkbox" checked><i></i></label>
           <label class="check-row"><span>Other simulated objects</span><input id="showDemonstration" type="checkbox" checked><i></i></label>
           <label class="check-row"><span>Synthetic debris</span><input id="showDebris" type="checkbox" checked><i></i></label>
@@ -60,11 +60,11 @@
         <section class="control-card object-card-panel">
           <div class="card-heading"><h2>Objects</h2><span id="objectCount" class="small-status">LOADING</span></div>
           <div id="objectList" class="object-list" aria-label="Select an orbital object"></div>
-          <div class="selected-object"><span class="eyebrow">SELECTED OBJECT</span><h3 id="selectedName">Loading ephemerides…</h3><dl><div><dt>CLASS</dt><dd id="selectedClass">—</dd></div><div><dt>CATALOGUE ID</dt><dd id="selectedId">—</dd></div><div><dt>DATA EPOCH</dt><dd id="selectedEpoch">—</dd></div><div><dt>ALTITUDE</dt><dd id="selectedAltitude">—</dd></div><div><dt>SPEED</dt><dd id="selectedSpeed">—</dd></div><div><dt>OSCULATING a</dt><dd id="selectedSemiMajorAxis">—</dd></div><div><dt>ECCENTRICITY</dt><dd id="selectedEccentricity">—</dd></div><div><dt>INCLINATION</dt><dd id="selectedInclination">—</dd></div><div><dt>PERIOD</dt><dd id="selectedPeriod">—</dd></div><div><dt>POSITION · km</dt><dd id="selectedPosition">—</dd></div></dl><p id="selectedSource" class="field-note">—</p></div>
+          <div class="selected-object"><span class="eyebrow">SELECTED OBJECT</span><h3 id="selectedName">Loading ephemerides…</h3><dl><div><dt>OBJECT TYPE</dt><dd id="selectedClass">—</dd></div><div><dt>CATALOGUE ID</dt><dd id="selectedId">—</dd></div><div><dt>DATA EPOCH</dt><dd id="selectedEpoch">—</dd></div><div><dt>MEAN MOTION</dt><dd id="selectedMeanMotion">—</dd></div><div><dt>GP MEAN ELEMENTS</dt><dd id="selectedMeanElements">—</dd></div><div><dt>ALTITUDE</dt><dd id="selectedAltitude">—</dd></div><div><dt>SPEED</dt><dd id="selectedSpeed">—</dd></div><div><dt>OSCULATING a</dt><dd id="selectedSemiMajorAxis">—</dd></div><div><dt>OSCULATING e</dt><dd id="selectedEccentricity">—</dd></div><div><dt>OSCULATING i</dt><dd id="selectedInclination">—</dd></div><div><dt>PERIOD</dt><dd id="selectedPeriod">—</dd></div><div><dt>POSITION · km</dt><dd id="selectedPosition">—</dd></div></dl><p id="selectedSource" class="field-note">—</p></div>
         </section>
       </aside>
     </section>
-    <p class="scientific-note"><strong>DATA NOTE</strong> Live station TLEs are propagated with SGP4 (TEME); synthetic orbital objects use two-body propagation in an inertial frame. Demonstration fragments are derived from a fixed parent orbit with idealised velocity impulses. The frames are approximate for mixed-source comparisons; no covariance or collision probability is calculated. Orbital lines and layers are schematic, and object models are enlarged for visibility.</p>
+    <p class="scientific-note"><strong>DATA NOTE</strong> CelesTrak GP OMM JSON is preferred and propagated with SGP4 in TEME; the legacy TLE endpoint is used only if OMM is unavailable. Raw GP mean elements are displayed separately from instantaneous osculating readouts. Synthetic objects use two-body propagation in an inertial approximation; mixed-source comparisons are approximate. No covariance or collision probability is calculated. Orbital lines and enlarged object models are schematic.</p>
   </main>
   <script type="module" src="/assets/js/visualiser.js"></script>
 </body>

@@ -4,13 +4,13 @@ A responsive cinematic orbital story with three interactive tools: an orbital vi
 
 ## Run locally
 
-The static pages can be served by any local web server. To also run the CelesTrak feed endpoint, use the Vercel CLI from this directory:
+The static pages can be served by any local web server. To also run the CelesTrak feed endpoints, use the Vercel CLI from this directory:
 
 ```powershell
 npx vercel dev
 ```
 
-Then open the local URL printed by Vercel. When served without the `/api/tle` function, the tools clearly switch to synthetic demonstration data.
+Then open the local URL printed by Vercel. The visualiser prefers CelesTrak GP OMM JSON from `/api/omm` and falls back to the existing `/api/tle` TLE endpoint; without either function, the tools clearly switch to synthetic demonstration data.
 
 Three.js, satellite.js, GSAP, and Google Fonts load from CDNs, so an internet connection is required for those libraries and fonts. The homepage sequence uses 172 optimized JPEG frames extracted from the supplied 1280×720 scroll-animation video, ending on the final supplied frame.
 
@@ -25,10 +25,10 @@ Three.js, satellite.js, GSAP, and Google Fonts load from CDNs, so an internet co
 
 ## Data and scientific assumptions
 
-The visualiser and traffic analysis request the public CelesTrak station TLE feed through the same-origin `/api/tle` endpoint to avoid browser CORS restrictions. The Vercel function caches successful responses for 15 minutes; the UI shows the source and feed timestamp. If the feed or endpoint is unavailable, the pages use explicitly labelled synthetic demonstration objects instead.
+The visualiser and traffic analysis request the public [CelesTrak GP station feed](https://celestrak.org/NORAD/elements/) through same-origin endpoints to avoid browser CORS restrictions. OMM JSON is preferred; the legacy TLE endpoint remains available as a live-data fallback. Successful responses are cached for 15 minutes; the UI shows the selected format, source and feed timestamp. See the [GP format documentation](https://celestrak.org/NORAD/documentation/gp-data-formats.php). If both feeds are unavailable, the pages use explicitly labelled synthetic demonstration objects instead.
 
 The Earth surface uses NASA's Blue Marble Next Generation topography/bathymetry image ([NASA source](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/august/world.topo.bathy.200408.3x5400x2700.jpg)). Separate cloud, normal, specular, and city-light maps are static visual textures from the [Three.js planetary examples](https://github.com/mrdoob/three.js/tree/dev/examples/textures/planets); clouds and weather are not live observations. Earth orientation uses Greenwich mean sidereal time, and the Sun direction is a low-order approximate ephemeris for lighting, not a precision space-weather or observation product.
 
-TLE objects are propagated with SGP4 via satellite.js in TEME. Synthetic experiments use simplified Newtonian two-body propagation in an inertial frame. The visualiser keeps live and synthetic objects separately labelled; its mixed-frame comparisons are approximate. TLEs can become stale, so epochs and retrieval time are shown where available. Marker models and orbital layers are schematic and enlarged for visibility; numerical readouts retain physical units.
+OMM and TLE GP objects are propagated with satellite.js SGP4 in TEME; GP mean elements are displayed as source parameters and are not treated as ordinary Keplerian elements. Synthetic experiments use simplified Newtonian two-body propagation in an inertial approximation. The visualiser keeps live and synthetic objects separately labelled; mixed-frame comparisons are approximate. Element epochs and retrieval time are shown, with stale-data warnings. Marker models and orbital layers are schematic and enlarged for visibility; numerical readouts retain physical units.
 
-Closest approach is a sampled-and-refined separation minimum, not a collision probability calculation. Intersecting orbital paths alone do not imply a collision. The optional collision scenario explicitly displaces and co-moves Object B to Object A's propagated state at the calculated minimum; its arbitrary impulses and two-body fragment trajectories are illustrative, not a validated breakup model. Impact physics, atmospheric drag, third-body perturbations, maneuver intent, object dimensions, mass, covariance, and collision probability are not modelled.
+Closest approach is a sampled-and-refined separation minimum, not a collision probability calculation. Intersecting orbital paths alone do not imply a collision. The optional collision scenario explicitly displaces and co-moves Object B to Object A's propagated state at the calculated minimum; its arbitrary impulses and two-body fragment trajectories are illustrative, not a validated breakup model. The Trajectory Lab sustainability explorer compares deterministic synthetic populations, two-hour sampled pair screens, an unoptimized maneuver, a 300 km perigee transfer and a 25% removal assumption; it is not a population forecast or operational traffic-management tool. Impact physics, atmospheric drag, third-body perturbations, maneuver intent, object dimensions, mass, covariance, and collision probability are not modelled.

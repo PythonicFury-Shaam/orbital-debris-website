@@ -130,7 +130,7 @@ export function createOrbitalScene(canvas) {
       `
       #include <map_fragment>
       vec3 earthWorldNormal = normalize(vWorldNormal);
-      float sunDot = max(dot(earthWorldNormal, normalize(sunDirection)), 0.0);
+      float sunDot = dot(earthWorldNormal, normalize(sunDirection));
       float terminator = smoothstep(-0.08, 0.08, sunDot);
       vec3 dayColor = texture2D(dayTexture, vUv).rgb;
       vec3 nightColor = texture2D(nightTexture, vUv).rgb * 2.5;

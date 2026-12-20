@@ -59,3 +59,9 @@
 .story>.scroll-cue{position:absolute;z-index:5;left:50%;bottom:clamp(104px,14vh,144px);margin:0;transform:translateX(-50%);white-space:nowrap;transition:opacity .3s ease,transform .3s ease,visibility .3s ease}
 .story>.scroll-cue.is-hidden{opacity:0;visibility:hidden;transform:translate(-50%,8px);pointer-events:none}
 @media(max-width:620px){.story>.scroll-cue{bottom:78px}.story-caption,.frame-counter{bottom:142px}}
+body:not(.module-page) .topbar nav{gap:clamp(8px,1.1vw,18px)}
+body:not(.module-page) .topbar nav a{font-size:8px;white-space:nowrap}
+body:not(.module-page) .topbar .top-cta{white-space:nowrap}
+.sequence-status{position:absolute;z-index:5;left:5.2%;bottom:3.5%;font:8px var(--mono);letter-spacing:.1em;color:#efa45f}
+@media(max-width:1100px){body:not(.module-page) .topbar nav{display:none;position:absolute;top:76px;left:auto;right:5.2%;width:min(360px,90vw);padding:20px;flex-direction:column;gap:18px;background:#07101b;border:1px solid var(--line)}body:not(.module-page) .topbar nav.open{display:flex}body:not(.module-page) .topbar .top-cta{display:none}body:not(.module-page) .topbar .menu-btn{display:block}}
+@media(max-width:620px){body:not(.module-page) .topbar nav{top:65px;left:0;right:0;width:100%;padding:25px;border:0}.sequence-status{left:7%;bottom:5%}}

@@ -1,29 +1,69 @@
 import * as THREE from 'three';
 
 const $ = (id) => document.getElementById(id);
-const sourceFrameStart = 22;
 const frameCount = 172;
 const initialFrameIndex = 0;
-const frames = [];
+const frames = new Array(frameCount);
+const framePromises = new Array(frameCount);
+const failedFrames = new Set();
 let loaded = 0;
 const sequenceCanvas = $('sequence');
 const sequenceCtx = sequenceCanvas.getContext('2d');
 let currentFrame = initialFrameIndex;
+let displayedFrame = -1;
 const captions = [
   [0,'01 / A DELICATE BALANCE'],[24,'02 / THE ORBITAL NETWORK'],[51,'03 / A CROWDED FRONTIER'],[79,'04 / COMPLEXITY INCREASES'],[108,'05 / A SHARED ENVIRONMENT'],[140,'06 / THE VIEW FROM ABOVE'],[171,'07 / ORBITAL, OPEN']
 ];
 function fitSequence(){
-  const dpr=Math.min(devicePixelRatio||1,2), w=sequenceCanvas.parentElement.clientWidth,h=sequenceCanvas.parentElement.clientHeight;
+  const w=sequenceCanvas.parentElement.clientWidth,h=sequenceCanvas.parentElement.clientHeight;
+  const dpr=Math.min(devicePixelRatio||1,1.5,Math.sqrt(4000000/(w*h)));
   sequenceCanvas.width=Math.round(w*dpr);sequenceCanvas.height=Math.round(h*dpr);
-  drawFrame(currentFrame);
+  drawFrame(currentFrame,true);
 }
-function drawFrame(index){
+function updateFrameLoadProgress(){ $('loadbar').style.width=(loaded/frameCount*100)+'%'; }
+function pruneFrameCache(){
+  const firstRetained=Math.max(0,currentFrame-6);
+  const lastRetained=Math.min(frameCount-1,currentFrame+12);
+  for(let index=0;index<frameCount;index++){
+    if((index<firstRetained||index>lastRetained)&&!framePromises[index])frames[index]=null;
+  }
+}
+function loadFrame(index){
+  if(frames[index])return Promise.resolve(frames[index]);
+  if(framePromises[index])return framePromises[index];
+  if(failedFrames.has(index))return Promise.resolve(null);
+  const image=new Image();
+  image.decoding='async';
+  if('fetchPriority'in image)image.fetchPriority=index===currentFrame?'high':'low';
+  const promise=new Promise(resolve=>{
+    image.onload=()=>{
+      frames[index]=image;framePromises[index]=null;loaded++;updateFrameLoadProgress();
+      if(currentFrame===index)drawFrame(index);
+      pruneFrameCache();resolve(image);
+    };
+    image.onerror=()=>{
+      failedFrames.add(index);framePromises[index]=null;loaded++;updateFrameLoadProgress();
+      const failedNumber=String(index+1).padStart(3,'0');
+      $('sequenceStatus').textContent=`SEQUENCE FRAME ${failedNumber} FAILED TO LOAD`;
+      console.error(`Unable to load homepage animation frame ${failedNumber}.`);
+      resolve(null);
+    };
+  });
+  framePromises[index]=promise;
+  image.src=`assets/frames/scroll-frame-${String(index+1).padStart(3,'0')}.jpg`;
+  return promise;
+}
+function drawFrame(index,force=false){
   currentFrame=Math.max(0,Math.min(frameCount-1,index));
-  const img=frames[currentFrame];if(!img||!img.complete||!img.naturalWidth)return;
+  if(!force&&displayedFrame===currentFrame)return;
+  const img=frames[currentFrame];
+  if(!img||!img.complete||!img.naturalWidth){if(!failedFrames.has(currentFrame))loadFrame(currentFrame);return}
   const cw=sequenceCanvas.width,ch=sequenceCanvas.height,cropTop=Math.round(img.height*.1),cropHeight=img.height-cropTop*2,scale=Math.max(cw/img.width,ch/cropHeight),w=img.width*scale,h=cropHeight*scale;
   sequenceCtx.clearRect(0,0,cw,ch);sequenceCtx.drawImage(img,0,cropTop,img.width,cropHeight,(cw-w)/2,(ch-h)/2,w,h);
+  displayedFrame=currentFrame;
   $('frameNo').textContent=String(currentFrame+1).padStart(2,'0');
   $('storyCaption').textContent=[...captions].reverse().find(x=>currentFrame>=x[0])?.[1]||captions[0][1];
+  pruneFrameCache();
 }
 const storyBeats=[...document.querySelectorAll('.story-beat')];
 const journeyLinks=[...document.querySelectorAll('.journey-link')];
@@ -37,38 +77,35 @@ function updateJourney(progress){
   scrollCue.classList.toggle('is-hidden',!showScrollCue);scrollCue.setAttribute('aria-hidden',String(!showScrollCue));scrollCue.tabIndex=showScrollCue?0:-1;scrollCue.inert=!showScrollCue;
   $('scrollProgress').style.width=(progress*100)+'%';
 }
-const failedFrames=[];
-const frameLoads=[];
-for(let i=0;i<frameCount;i++){
-  const sourceFrame=sourceFrameStart+i;
-  const im=new Image();
-  frames[i]=im;
-  frameLoads.push(new Promise(resolve=>{
-    const updateProgress=()=>{$('loadbar').style.width=(loaded/frameCount*100)+'%'};
-    im.onload=()=>{loaded++;updateProgress();resolve()};
-    im.onerror=()=>{loaded++;failedFrames.push(sourceFrame);updateProgress();resolve()};
-  }));
-  im.src=`assets/frames/scroll-frame-${String(i+1).padStart(3,'0')}.jpg`;
-}
-await Promise.all(frameLoads);
-if(failedFrames.length){
-  const failedList=failedFrames.map(frame=>String(frame).padStart(3,'0')).join(', ');
-  $('loadingMessage').textContent=`ANIMATION FAILED TO LOAD FRAME ${String(failedFrames[0]).padStart(3,'0')}`;
+const startupFrameCount=Math.min(8,frameCount);
+const startupFrames=await Promise.all(Array.from({length:startupFrameCount},(_,index)=>loadFrame(index)));
+if(startupFrames.some(frame=>!frame)){
+  const failedList=[...failedFrames].map(frame=>String(frame+1).padStart(3,'0')).join(', ');
+  $('loadingMessage').textContent=`ANIMATION FAILED TO LOAD FRAME ${failedList}`;
   throw new Error(`Unable to load homepage animation frames: ${failedList}`);
 }
+async function preloadRemainingFrames(){
+  for(let start=startupFrameCount;start<frameCount;start+=8){
+    const batch=Array.from({length:Math.min(8,frameCount-start)},(_,offset)=>start+offset);
+    await Promise.all(batch.map(loadFrame));
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+}
 fitSequence();addEventListener('resize',fitSequence);new ResizeObserver(fitSequence).observe(sequenceCanvas.parentElement);
+void preloadRemainingFrames();
 window.scrollTo(0,0);drawFrame(initialFrameIndex);updateJourney(0);
 if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(Math.round(frame));updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-$('.story').offsetTop)/(innerHeight*3)));drawFrame(Math.round(initialFrameIndex+p*(frameCount-1-initialFrameIndex)));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
-document.querySelectorAll('[data-chapter-target]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const dialog=$(link.dataset.chapterTarget);if(!dialog)return;const openDialog=link.closest('dialog');if(openDialog)openDialog.close();dialog.showModal();document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');requestAnimationFrame(resizeSim)}));
+document.querySelectorAll('[data-chapter-target]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const dialog=$(link.dataset.chapterTarget);if(!dialog)return;const openDialog=link.closest('dialog');if(openDialog)openDialog.close();dialog.showModal();document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');requestAnimationFrame(()=>{resizeSim();startAnimation()})}));
 document.querySelectorAll('.dialog-close').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
 document.querySelectorAll('.chapter-dialog').forEach(dialog=>dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()}));
 document.querySelectorAll('a[href="#home"]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const openDialog=link.closest('dialog');if(openDialog)openDialog.close();history.replaceState(null,'','#home');requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'smooth'}))}));
 $('menuBtn').addEventListener('click',()=>{const nav=document.querySelector('.topbar nav');const open=nav.classList.toggle('open');$('menuBtn').setAttribute('aria-expanded',String(open))});
-document.querySelectorAll('.topbar nav a').forEach(a=>a.addEventListener('click',()=>document.querySelector('.topbar nav').classList.remove('open')));
+document.querySelectorAll('.topbar nav a').forEach(a=>a.addEventListener('click',()=>{document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false')}));
 document.querySelector('[data-scroll-start]').addEventListener('click',event=>{event.preventDefault();window.scrollBy({top:innerHeight*.18,behavior:'smooth'})});
 
 // Interactive illustrative 3D orbital environment
 const canvas=$('simCanvas');
+const simulationDialog=$('simulation');
 const simWrap=canvas.parentElement;
 const initialWidth=simWrap.clientWidth||1,initialHeight=simWrap.clientHeight||1;
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(initialWidth,initialHeight,false);renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -110,9 +147,20 @@ $('closeCard').addEventListener('click',()=>$('objectCard').classList.remove('sh
 function resizeSim(){const w=simWrap.clientWidth,h=simWrap.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}new ResizeObserver(resizeSim).observe(simWrap);resizeSim();
 canvas.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(drag){rotY+=(e.clientX-lastX)*.006;rotX+=(e.clientY-lastY)*.004;lastX=e.clientX;lastY=e.clientY}});canvas.addEventListener('pointerup',()=>drag=false);canvas.addEventListener('pointercancel',()=>drag=false);canvas.addEventListener('wheel',e=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.004,5,13)},{passive:true});
 canvas.addEventListener('click',e=>{const rect=canvas.getBoundingClientRect();pointer.x=((e.clientX-rect.left)/rect.width)*2-1;pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObjects([...activeGroup.children,...deadGroup.children],true);if(hits.length){let obj=hits[0].object;while(obj.parent&&obj.parent!==activeGroup&&obj.parent!==deadGroup)obj=obj.parent;const d=obj.userData;if(d.type){$('objectName').textContent=(d.type==='active'?'ACTIVE-SAT-':'INACTIVE-')+String(d.index+1).padStart(2,'0');$('objectDesc').textContent=d.type==='active'?'Illustrative operational satellite following a modelled orbital path.':'Illustrative defunct spacecraft represented in the orbital environment.';$('objectCard').classList.add('show')}}});
-const clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);if(!paused){earth.rotation.y+=dt*.035;activeGroup.children.forEach(g=>moveOrbiter(g,dt));deadGroup.children.forEach(g=>moveOrbiter(g,dt));debris.forEach(m=>{m.userData.a+=dt*(m.userData.speed+(m.userData.extra?.5:0));const d=m.userData,r=d.r;m.position.set(Math.cos(d.a)*r,Math.sin(d.a*1.7)*d.y,Math.sin(d.a)*r);m.rotation.x+=dt*.4;m.rotation.y+=dt*.3});if(collisionActive){collisionTimer+=dt;if(collisionTimer>8){collisionActive=false;$('simStatus').textContent='● SIMULATION RUNNING'}}}root.rotation.y=rotY;root.rotation.x=rotX;renderer.render(scene,camera)}
+const clock=new THREE.Clock();let animationHandle=0;
+function animate(){
+  animationHandle=0;
+  if(!simulationDialog.open||document.hidden)return;
+  const dt=Math.min(clock.getDelta(),.04);
+  if(!paused){earth.rotation.y+=dt*.035;activeGroup.children.forEach(g=>moveOrbiter(g,dt));deadGroup.children.forEach(g=>moveOrbiter(g,dt));debris.forEach(m=>{m.userData.a+=dt*(m.userData.speed+(m.userData.extra?.5:0));const d=m.userData,r=d.r;m.position.set(Math.cos(d.a)*r,Math.sin(d.a*1.7)*d.y,Math.sin(d.a)*r);m.rotation.x+=dt*.4;m.rotation.y+=dt*.3});if(collisionActive){collisionTimer+=dt;if(collisionTimer>8){collisionActive=false;$('simStatus').textContent='● SIMULATION RUNNING'}}}
+  root.rotation.y=rotY;root.rotation.x=rotX;renderer.render(scene,camera);animationHandle=requestAnimationFrame(animate);
+}
+function startAnimation(){if(!animationHandle&&simulationDialog.open&&!document.hidden){clock.getDelta();animationHandle=requestAnimationFrame(animate)}}
+function stopAnimation(){if(animationHandle){cancelAnimationFrame(animationHandle);animationHandle=0}}
+simulationDialog.addEventListener('close',stopAnimation);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAnimation();else startAnimation()});
 function moveOrbiter(g,dt){const d=g.userData;d.phase+=dt*d.speed;g.position.set(Math.cos(d.phase)*d.radius,Math.sin(d.phase*1.8)*d.tilt,Math.sin(d.phase)*d.radius);g.rotation.y=d.phase+1}
-updateDebris();setVisible();animate();
+updateDebris();setVisible();
 window.scrollTo(0,0);
 if(window.ScrollTrigger)ScrollTrigger.refresh();
 document.documentElement.style.scrollBehavior='';

@@ -110,7 +110,7 @@ function categoryColor(category) {
 }
 
 function makeOrbitPoints(object, count = 88) {
-  const periodSeconds = object.kind === 'tle'
+  const periodSeconds = object.kind === 'sgp4'
     ? (Math.PI * 2) / (object.satrec.no / 60)
     : orbitalPeriodSeconds(object.elements.a);
   const epoch = object.epoch || baseTime;
@@ -127,7 +127,7 @@ function selectObject(object) {
   selectedObject = object;
   $('selectedName').textContent = object.name;
   $('selectedClass').textContent = object.category === 'active'
-    ? 'Operational · live TLE'
+    ? object.objectType || 'Live catalog object'
     : object.category === 'inactive'
       ? 'Defunct · demonstration'
       : object.category === 'debris'
@@ -137,8 +137,15 @@ function selectObject(object) {
   $('selectedEpoch').textContent = object.epoch
     ? `${object.epoch.toISOString().replace('T', ' ').slice(0, 16)} UTC`
     : '—';
+  const mean = object.meanElements;
+  $('selectedMeanMotion').textContent = mean && Number.isFinite(mean.meanMotionRevPerDay)
+    ? `${mean.meanMotionRevPerDay.toFixed(5)} rev/day`
+    : '—';
+  $('selectedMeanElements').textContent = mean
+    ? `e ${mean.eccentricity.toFixed(6)} · i ${mean.inclinationDeg.toFixed(3)}° · Ω ${mean.raanDeg.toFixed(3)}° · ω ${mean.argPericenterDeg.toFixed(3)}° · M ${mean.meanAnomalyDeg.toFixed(3)}°`
+    : '—';
   $('selectedSource').textContent = object.category === 'active'
-    ? 'CelesTrak GP TLE · SGP4 TEME propagation.'
+    ? `${object.source} · SGP4 TEME propagation.`
     : object.source || 'Synthetic two-body propagation.';
   if (object.category === 'active' && catalogFetchedAt) {
     $('selectedSource').textContent += ` Retrieved ${catalogFetchedAt.toLocaleString()}.`;
@@ -240,7 +247,7 @@ async function initialise() {
   if (catalog.source === 'live') {
     objects = catalog.objects.map((object) => ({ ...object, category: 'active' }));
     objects.push(...makeDemonstrationObjects());
-    $('dataStatus').textContent = `LIVE CELESTRAK · ${catalog.objects.length} STATION TLES · FETCHED ${catalog.fetchedAt.toISOString().slice(0, 16)}Z${catalog.warning ? ' · STALE TLE' : ''}`;
+    $('dataStatus').textContent = `LIVE CELESTRAK ${catalog.format} · ${catalog.objects.length} STATION OBJECTS · FETCHED ${catalog.fetchedAt.toISOString().slice(0, 16)}Z${catalog.warning ? ' · FEED WARNING' : ''}`;
   } else {
     objects = makeDemonstrationObjects(catalog.objects);
     $('dataBadge').classList.add('demo');
