@@ -6,9 +6,9 @@
   <script>if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; document.documentElement.style.scrollBehavior = 'auto'; window.scrollTo(0, 0);</script>
   <title>ORBITAL — The Space Around Us</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css">
-  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js"}}</script>
+  <script type="importmap">{"imports":{"three":"/assets/vendor/three.module.js"}}</script>
 </head>
 <body>
   <div class="loading" id="loading"><div class="loader-mark">O</div><span id="loadingMessage">INITIALISING ORBITAL ENVIRONMENT</span><div class="load-track"><i id="loadbar"></i></div></div>
@@ -66,5 +66,5 @@
 
     <footer class="dialog-footer"><a class="brand" href="#home"><span class="brand-symbol">◉</span><span>ORBITAL<span class="brand-sub">RESEARCH / VISUALISATION</span></span></a><p>UNDERSTANDING THE ENVIRONMENT ABOVE US.</p><a href="#home" class="back-top">BACK TO TOP ↑</a><small>CONCEPTUAL SCIENTIFIC VISUALISATION · 2026</small></footer></div></dialog>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script><script type="module" src="app.js"></script>
+  <script src="/assets/js/optional-animations.js" async></script><script type="module" src="app.js"></script>
 </body></html>

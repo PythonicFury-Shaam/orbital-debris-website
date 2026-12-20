@@ -1,5 +1,3 @@
-import * as THREE from 'three';
-
 const $ = (id) => document.getElementById(id);
 const frameCount = 172;
 const initialFrameIndex = 0;
@@ -38,6 +36,7 @@ function loadFrame(index){
   const promise=new Promise(resolve=>{
     image.onload=()=>{
       frames[index]=image;framePromises[index]=null;loaded++;updateFrameLoadProgress();
+      if(index===initialFrameIndex&&$('sequenceStatus').textContent==='CINEMATIC FRAME IS STILL LOADING')$('sequenceStatus').textContent='';
       if(currentFrame===index)drawFrame(index);
       pruneFrameCache();resolve(image);
     };
@@ -77,13 +76,12 @@ function updateJourney(progress){
   scrollCue.classList.toggle('is-hidden',!showScrollCue);scrollCue.setAttribute('aria-hidden',String(!showScrollCue));scrollCue.tabIndex=showScrollCue?0:-1;scrollCue.inert=!showScrollCue;
   $('scrollProgress').style.width=(progress*100)+'%';
 }
-const startupFrameCount=Math.min(8,frameCount);
-const startupFrames=await Promise.all(Array.from({length:startupFrameCount},(_,index)=>loadFrame(index)));
-if(startupFrames.some(frame=>!frame)){
-  const failedList=[...failedFrames].map(frame=>String(frame+1).padStart(3,'0')).join(', ');
-  $('loadingMessage').textContent=`ANIMATION FAILED TO LOAD FRAME ${failedList}`;
-  throw new Error(`Unable to load homepage animation frames: ${failedList}`);
-}
+const startupFrameCount=Math.min(1,frameCount);
+const startupFrame=await Promise.race([
+  loadFrame(initialFrameIndex),
+  new Promise(resolve=>setTimeout(()=>resolve(null),4000))
+]);
+if(!startupFrame&&!failedFrames.has(initialFrameIndex))$('sequenceStatus').textContent='CINEMATIC FRAME IS STILL LOADING';
 async function preloadRemainingFrames(){
   for(let start=startupFrameCount;start<frameCount;start+=8){
     const batch=Array.from({length:Math.min(8,frameCount-start)},(_,offset)=>start+offset);
@@ -95,7 +93,20 @@ fitSequence();addEventListener('resize',fitSequence);new ResizeObserver(fitSeque
 void preloadRemainingFrames();
 window.scrollTo(0,0);drawFrame(initialFrameIndex);updateJourney(0);
 if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);gsap.to({frame:initialFrameIndex},{frame:frameCount-1,ease:'none',onUpdate:function(){const frame=this.targets()[0].frame;drawFrame(Math.round(frame));updateJourney((frame-initialFrameIndex)/(frameCount-1-initialFrameIndex))},scrollTrigger:{trigger:'.story',start:'top top',end:'+=300%',pin:true,scrub:0.6,anticipatePin:1}})}else{const scrollTail=document.querySelector('.story-scroll-tail');scrollTail.style.display='block';scrollTail.style.height='300vh';const updateFallback=()=>{const p=Math.min(1,Math.max(0,(scrollY-$('.story').offsetTop)/(innerHeight*3)));drawFrame(Math.round(initialFrameIndex+p*(frameCount-1-initialFrameIndex)));updateJourney(p)};addEventListener('scroll',updateFallback);addEventListener('resize',updateFallback);updateFallback()}
-document.querySelectorAll('[data-chapter-target]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const dialog=$(link.dataset.chapterTarget);if(!dialog)return;const openDialog=link.closest('dialog');if(openDialog)openDialog.close();dialog.showModal();document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');requestAnimationFrame(()=>{resizeSim();startAnimation()})}));
+const simulationDialog=$('simulation');
+let simulationControllerPromise=null;
+async function openIllustrativeSimulation(){
+  try{
+    if(!simulationControllerPromise)simulationControllerPromise=createIllustrativeSimulation();
+    const controller=await simulationControllerPromise;
+    if(simulationDialog.open){controller.resize();controller.start()}
+  }catch(error){
+    simulationControllerPromise=null;
+    $('simStatus').textContent='ILLUSTRATIVE 3D VIEW UNAVAILABLE — WEBGL COULD NOT BE INITIALISED.';
+    console.error('Unable to initialize the illustrative 3D simulation:',error);
+  }
+}
+document.querySelectorAll('[data-chapter-target]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const dialog=$(link.dataset.chapterTarget);if(!dialog)return;const openDialog=link.closest('dialog');if(openDialog)openDialog.close();dialog.showModal();document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');requestAnimationFrame(()=>{if(dialog===simulationDialog)void openIllustrativeSimulation()})}));
 document.querySelectorAll('.dialog-close').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
 document.querySelectorAll('.chapter-dialog').forEach(dialog=>dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()}));
 document.querySelectorAll('a[href="#home"]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const openDialog=link.closest('dialog');if(openDialog)openDialog.close();history.replaceState(null,'','#home');requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'smooth'}))}));
@@ -103,9 +114,10 @@ $('menuBtn').addEventListener('click',()=>{const nav=document.querySelector('.to
 document.querySelectorAll('.topbar nav a').forEach(a=>a.addEventListener('click',()=>{document.querySelector('.topbar nav').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false')}));
 document.querySelector('[data-scroll-start]').addEventListener('click',event=>{event.preventDefault();window.scrollBy({top:innerHeight*.18,behavior:'smooth'})});
 
+async function createIllustrativeSimulation(){
+const THREE=await import('three');
 // Interactive illustrative 3D orbital environment
 const canvas=$('simCanvas');
-const simulationDialog=$('simulation');
 const simWrap=canvas.parentElement;
 const initialWidth=simWrap.clientWidth||1,initialHeight=simWrap.clientHeight||1;
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(initialWidth,initialHeight,false);renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -161,6 +173,8 @@ simulationDialog.addEventListener('close',stopAnimation);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAnimation();else startAnimation()});
 function moveOrbiter(g,dt){const d=g.userData;d.phase+=dt*d.speed;g.position.set(Math.cos(d.phase)*d.radius,Math.sin(d.phase*1.8)*d.tilt,Math.sin(d.phase)*d.radius);g.rotation.y=d.phase+1}
 updateDebris();setVisible();
+return {resize:resizeSim,start:startAnimation};
+}
 window.scrollTo(0,0);
 if(window.ScrollTrigger)ScrollTrigger.refresh();
 document.documentElement.style.scrollBehavior='';

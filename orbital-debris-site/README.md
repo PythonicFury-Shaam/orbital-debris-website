@@ -12,7 +12,7 @@ npx vercel dev
 
 Then open the local URL printed by Vercel. The visualiser prefers CelesTrak GP OMM JSON from `/api/omm` and falls back to the existing `/api/tle` TLE endpoint; without either function, the tools clearly switch to synthetic demonstration data.
 
-Three.js, satellite.js, GSAP, and Google Fonts load from CDNs, so an internet connection is required for those libraries and fonts. The homepage sequence uses 172 optimized JPEG frames extracted from the supplied 1280×720 scroll-animation video, ending on the final supplied frame.
+Three.js and satellite.js are served locally from `assets/vendor` so the simulator does not depend on a third-party JavaScript CDN at startup; their MIT license notices are included beside the files. GSAP and Google Fonts are optional asynchronous enhancements, and the homepage retains a native scrolling fallback. The homepage sequence uses 172 optimized JPEG frames extracted from the supplied 1280×720 scroll-animation video, ending on the final supplied frame.
 
 ## Features
 
